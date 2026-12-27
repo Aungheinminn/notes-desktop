@@ -27,6 +27,8 @@ async function withAccess<T>(row: "all" | "locked", work: () => Promise<T>): Pro
   try {
     const access = await api.driveAccess(browserPage()).catch(() => "failed" as const);
     if (access !== "ok") {
+      // The vault is closed again, so this drops keys that were waiting for the work.
+      void api.driveHoldKeys();
       if (access !== "cancelled" && access !== "signedOut") toast(ACCESS_PROBLEM[access]());
       return null;
     }

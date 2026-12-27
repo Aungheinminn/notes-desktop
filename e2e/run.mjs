@@ -13,7 +13,7 @@ const exe = process.env.NOTENEST_EXE;
 assert(exe, "NOTENEST_EXE must point at the installed app");
 const out = join(import.meta.dirname, "out");
 mkdirSync(out, { recursive: true });
-const data = mkdtempSync(join(tmpdir(), "notenest-"));
+let data = mkdtempSync(join(tmpdir(), "notenest-"));
 /** Opened by the policy that windows.yml sets. */
 const PORT = 9333;
 const DAY = 86_400_000;
@@ -129,11 +129,106 @@ const until = async (what, test) => {
 };
 const check = (name) => console.log("ok  ", name);
 
+let recoveryKey = "";
+
+/** The first backup with a locked note: Google's permission, the PIN, then a recovery key shown once. */
+async function backUp(page) {
+  const setting = (name) => page.locator(".set").getByRole("button", { name });
+  const dialog = page.locator("dialog");
+  await page.locator(".row", { hasText: "Settings" }).click();
+  await setting("Back up now").click();
+  await dialog.getByText("Make a recovery key").waitFor({ timeout: 60_000 });
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await page.locator(".pin").waitFor();
+  await typePin(page, "2468");
+  await dialog.locator(".key").waitFor();
+  recoveryKey = await dialog.locator(".key").textContent();
+  assert.match(recoveryKey, /^([0-9A-HJKMNP-TV-Z]{4}-){5}[0-9A-HJKMNP-TV-Z]{4}$/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await shot(page, "recovery-key");
+  await dialog.getByRole("button", { name: "Copy" }).click();
+  await dialog.getByRole("button", { name: "Copied" }).waitFor();
+  await dialog.getByRole("button", { name: "I’ve saved it" }).click();
+  await page.locator(".toast", { hasText: "Backed up to Google Drive" }).waitFor();
+  await page.getByText("Last backup just now").waitFor();
+  await shot(page, "backed-up");
+
+  const open = server.backup("notes-backup.json.gz").notes;
+  const [locked] = server.backup("locked-backup.json.gz").notes;
+  assert(open.some((n) => n.body.startsWith("Shopping")) && open.every((n) => !n.locked && !n.body.includes("Mango")));
+  assert(locked.locked && locked.body.startsWith("sealed1:"));
+  assert.equal(server.backup("vault-key.json").format, 2);
+  const texts = server.myDrive();
+  assert(texts["Notes/Travel/Weekend trip.txt"]?.startsWith("Weekend trip\nPack") && texts["Notes/Locked notes - read me.txt"]);
+  assert(!Object.entries(texts).some(([path, text]) => `${path}${text}`.includes("Mango")));
+  check("Back up now asks Google and the PIN, shows a recovery key once, and keeps the locked note sealed in Drive");
+
+  await setting("Back up now").click();
+  await page.locator(".toast", { hasText: "Already up to date" }).waitFor();
+  assert(await setting("Back up locked notes only").isDisabled());
+  check("a second backup finds nothing to upload");
+}
+
+/** Another PC with nothing on it, signed in to the same Google account but without sync. */
+async function restoreElsewhere() {
+  data = mkdtempSync(join(tmpdir(), "notenest-second-"));
+  server.state.access = null;
+  const second = await launch();
+  const { page } = second;
+  const setting = (name) => page.locator(".set").getByRole("button", { name });
+  const dialog = page.locator("dialog");
+  try {
+    await page.locator(".row", { hasText: "Settings" }).click();
+    await setting("Sign in with Google").click();
+    await page.locator(".set").getByText("mia@example.com").waitFor({ timeout: 60_000 });
+    await setting("Restore from Drive").click();
+    await dialog.getByRole("button", { name: "Merge" }).click();
+    await dialog.getByText("Enter your recovery key").waitFor({ timeout: 60_000 });
+    await page.keyboard.type(recoveryKey.slice(0, -1) + (recoveryKey.endsWith("0") ? "1" : "0"));
+    await page.keyboard.press("Enter");
+    await dialog.getByText("doesn’t match").waitFor();
+    await shot(page, "recovery-key-wrong");
+    await dialog.getByRole("textbox").fill(recoveryKey.toLowerCase().replaceAll("-", " "));
+    await page.keyboard.press("Enter");
+    await page.locator(".pin").getByText("Enter a new PIN").waitFor();
+    await typePin(page, "1357");
+    await typePin(page, "1357");
+    await page.locator("dialog", { hasText: "Windows Hello isn’t set up" }).getByRole("button", { name: "Close" }).click();
+    await page.locator(".toast", { hasText: "Restored" }).waitFor();
+    await page.locator(".row", { hasText: "All Notes" }).click();
+    await page.locator(".card", { hasText: "Weekend trip" }).click();
+    await page.locator(".tbl").waitFor();
+    await shot(page, "restored-on-another-pc");
+    assert.equal(await page.locator(".card", { hasText: "Mango salad" }).count(), 0);
+    await page.keyboard.press("Control+Shift+L");
+    await page.locator(".pin").waitFor();
+    await typePin(page, "1357");
+    await page.locator(".card", { hasText: "Mango salad" }).click();
+    await page.locator(".ed").getByText("fish sauce, chili").waitFor();
+    await quit(second);
+    check("another PC restores everything, and opens the locked note with the recovery key and its own PIN");
+  } catch (e) {
+    await page.screenshot({ path: join(out, "failed-second.png") }).catch(() => {});
+    console.error("second window errors:", second.errors);
+    second.app.kill();
+    throw e;
+  }
+}
+
 async function signInAndSync(page) {
   const row = (name) => page.locator(".row", { hasText: name });
   const setting = (name) => page.locator(".set").getByRole("button", { name });
   const card = (name) => page.locator(".card", { hasText: name });
   assert.equal(await row("Priority sync").count(), 0);
+  await row("Settings").click();
+  for (const name of ["Back up now", "Back up locked notes only", "Restore from Drive", "New recovery key", "Reset locked-notes key"]) {
+    assert(await setting(name).isDisabled(), `${name} is off while signed out`);
+  }
+  assert.equal(await page.getByText("Automatic backup").count(), 0);
+  await setting("Reset locked-notes key").scrollIntoViewIfNeeded();
+  await shot(page, "drive-signed-out");
+  check("everything about Google Drive is off while signed out");
 
   await row("Settings").click();
   await setting("Sign in with Google").click();
@@ -179,6 +274,8 @@ async function signInAndSync(page) {
   await page.keyboard.press("F5");
   await until("both texts to be kept", () => [...server.state.notes.values()].filter((v) => /^Standup notes\nMoved to (Monday|Friday, at ten)$/.test(v.item.body)).length === 2);
   check("when both change the same note, both texts are kept");
+
+  await backUp(page);
 
   await page.locator(".row", { hasText: "All Notes" }).click();
   await card("Gift ideas").click();
@@ -406,6 +503,7 @@ try {
   await quit(app);
   await until("the last change to go up", () => server.note("Gift ideas")?.body.includes("and a mug"));
   check("text typed just before closing is still there after a restart, locked notes open again, and closing sends the last change");
+  await restoreElsewhere();
 } catch (e) {
   await app.page.screenshot({ path: join(out, "failed.png") }).catch(() => {});
   console.error("window errors:", app.errors);

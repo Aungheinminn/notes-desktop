@@ -1,5 +1,6 @@
 /** Stands in for Google and the Notenest backend, so signing in and syncing can be tried without either. */
 import { createServer } from "node:http";
+import { gunzipSync } from "node:zlib";
 
 const json = (res, status, body) => {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -7,7 +8,9 @@ const json = (res, status, body) => {
 };
 
 export async function startServer() {
-  const state = { access: null, seq: 0, notes: new Map(), folders: new Map(), labels: new Map(), deleted: new Map(), settings: null, requests: [], browserVisits: 0 };
+  const state = { access: null, seq: 0, notes: new Map(), folders: new Map(), labels: new Map(), deleted: new Map(), settings: null, requests: [], browserVisits: 0, drive: new Map(), driveScopes: "" };
+  const DRIVE_SCOPES = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file";
+  let nextFile = 0;
   let nonce = "";
   let url = "";
 
@@ -36,15 +39,55 @@ export async function startServer() {
     };
   }
 
+  /** Google Drive's files, hidden ones and My Drive alike, newest first when listed. */
+  function drive(req, asked, body, res) {
+    if (req.headers.authorization !== "Bearer drive-access") return json(res, 401, {});
+    const id = asked.pathname.split("/files")[1].slice(1);
+    const query = asked.searchParams;
+    const file = state.drive.get(id);
+    if (req.method === "GET" && !id) {
+      const name = query.get("q").split("'")[1];
+      return json(res, 200, { files: [...state.drive].filter(([, f]) => f.name === name && f.parent === "appDataFolder").map(([key]) => ({ id: key })).reverse() });
+    }
+    if (id && !file) return json(res, 404, {});
+    if (req.method === "GET") {
+      if (!query.has("alt")) return json(res, 200, { trashed: file.trashed });
+      res.writeHead(200);
+      return res.end(file.bytes);
+    }
+    if (req.method === "DELETE") { state.drive.delete(id); return json(res, 204); }
+    if (req.method === "POST") {
+      const boundary = req.headers["content-type"].split("boundary=")[1];
+      let metadata = boundary ? null : JSON.parse(body);
+      let bytes = Buffer.alloc(0);
+      if (boundary) {
+        const head = body.indexOf("\r\n\r\n") + 4;
+        const middle = body.indexOf(`\r\n--${boundary}`, head);
+        metadata = JSON.parse(body.subarray(head, middle));
+        bytes = body.subarray(body.indexOf("\r\n\r\n", middle) + 4, body.lastIndexOf(`\r\n--${boundary}--`));
+      }
+      const key = `g${++nextFile}`;
+      state.drive.set(key, { name: metadata.name, parent: metadata.parents[0], bytes, trashed: false });
+      return json(res, 200, { id: key });
+    }
+    if (asked.pathname.startsWith("/upload/")) file.bytes = body;
+    else Object.assign(file, JSON.parse(body), query.has("addParents") ? { parent: query.get("addParents") } : {});
+    return json(res, 200, { id });
+  }
+
   const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    const body = raw.toString();
     const asked = new URL(req.url, url);
+    if (/^\/(upload\/)?drive\/v3\/files/.test(asked.pathname)) return drive(req, asked, raw, res);
     const signedIn = req.headers.authorization === "Bearer session";
     switch (`${req.method} ${asked.pathname}`) {
       case "GET /google/auth": {
         state.browserVisits++;
         nonce = asked.searchParams.get("nonce");
+        state.driveScopes = asked.searchParams.get("scope").includes("drive.appdata") ? DRIVE_SCOPES : "";
         const back = new URL(asked.searchParams.get("redirect_uri"));
         back.searchParams.set("state", asked.searchParams.get("state"));
         back.searchParams.set("code", "test-code");
@@ -52,9 +95,12 @@ export async function startServer() {
         return res.end();
       }
       case "POST /google/token": {
-        if (new URLSearchParams(body).get("code") !== "test-code") return json(res, 400, { error: "invalid_grant" });
+        const form = new URLSearchParams(body);
+        const access = { access_token: "drive-access", expires_in: 3599, scope: state.driveScopes };
+        if (form.get("grant_type") === "refresh_token") return json(res, 200, access);
+        if (form.get("code") !== "test-code") return json(res, 400, { error: "invalid_grant" });
         const claims = { aud: "test-client", nonce, name: "Mia Tan", email: "mia@example.com" };
-        return json(res, 200, { id_token: `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s` });
+        return json(res, 200, { ...access, refresh_token: "drive-refresh", id_token: `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s` });
       }
       case "POST /api/auth/google": {
         if (JSON.parse(body).mode === "requestSync") state.access ??= "requested";
@@ -74,6 +120,16 @@ export async function startServer() {
   return {
     url, state,
     note: (title) => [...state.notes.values()].map((v) => v.item).find((n) => n.body.startsWith(title)),
+    /** A backup file's contents, unpacked. */
+    backup: (name) => {
+      const file = [...state.drive.values()].findLast((f) => f.name === name);
+      return file && JSON.parse(name.endsWith(".gz") ? gunzipSync(file.bytes) : file.bytes);
+    },
+    /** What My Drive shows, by path. */
+    myDrive: () => {
+      const path = (f) => (f.parent === "root" ? f.name : `${path(state.drive.get(f.parent))}/${f.name}`);
+      return Object.fromEntries([...state.drive.values()].filter((f) => f.parent !== "appDataFolder" && f.name.endsWith(".txt") && !f.trashed).map((f) => [path(f), f.bytes.toString()]));
+    },
     /** As if another device had synced this change. */
     change: (note, patch) => put(state.notes, note.uid, { ...note, ...patch, updatedAt: Date.now(), changedAt: Date.now() }),
   };
