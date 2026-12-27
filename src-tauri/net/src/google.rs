@@ -393,7 +393,8 @@ mod tests {
         let (token_url, form) = token_server(Default::default(), "client", "");
         let client = GoogleClient::new("client", "secret").with_urls(String::new(), token_url);
         assert_eq!(client.renew_drive("refresh").unwrap().access_token, "access");
-        assert_eq!((form.lock().unwrap()["grant_type"].as_str(), form.lock().unwrap()["refresh_token"].as_str()), ("refresh_token", "refresh"));
+        let sent = form.lock().unwrap().clone();
+        assert_eq!((sent["grant_type"].as_str(), sent["refresh_token"].as_str()), ("refresh_token", "refresh"));
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let url = format!("http://127.0.0.1:{}/token", listener.local_addr().unwrap().port());
