@@ -18,7 +18,7 @@ let data = mkdtempSync(join(tmpdir(), "notenest-"));
 const PORT = 9333;
 const DAY = 86_400_000;
 const server = await startServer();
-const updates = await startUpdates(process.env.TEST_CERTIFICATE, process.env.NOTENEST_SETUP);
+const updates = await startUpdates(process.env.TEST_CERTIFICATE, process.env.NOTENEST_NEXT_SETUP);
 
 /** What the desktop and the app's processes look like, for when its window can't be reached. */
 function diagnose(app, stderr) {
@@ -183,6 +183,7 @@ async function backUp(page) {
 
 /** Takes an update the way a person would, and finds everything still there in the new version. */
 async function takeUpdate() {
+  if (!process.env.NOTENEST_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
   const old = await launch();
   const { page } = old;
   await page.locator(".row", { hasText: "Settings" }).click();
@@ -203,6 +204,9 @@ async function takeUpdate() {
   await old.browser.close().catch(() => {});
   const { browser, page: next } = await connect(null);
   await next.locator(".card", { hasText: "Weekend trip" }).waitFor();
+  await next.locator(".row", { hasText: "Settings" }).click();
+  await next.getByText("Version 99.0.0").waitFor();
+  await next.getByText("Version 99.0.0").scrollIntoViewIfNeeded();
   await shot(next, "after-the-update");
   await browser.close().catch(() => {});
   check("an update downloads, installs and opens again with every note still there");

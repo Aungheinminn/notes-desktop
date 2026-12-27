@@ -70,6 +70,22 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/nsis/*.sig
+      # A real newer version for the update test. It is signed like any other, so it is never uploaded anywhere.
+      - name: Build a newer version to update to
+        if: ${{ !inputs.installer_run }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\release", "$env:RUNNER_TEMP\next" | Out-Null
+          Move-Item src-tauri/target/release/bundle/nsis/* "$env:RUNNER_TEMP\release"
+          '{"version":"99.0.0"}' | Out-File "$env:RUNNER_TEMP\next.json" -Encoding utf8NoBOM
+          npm run tauri build -- --config "$env:RUNNER_TEMP\next.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item src-tauri/target/release/bundle/nsis/* "$env:RUNNER_TEMP\next"
+          Move-Item "$env:RUNNER_TEMP\release\*" src-tauri/target/release/bundle/nsis
+          "NOTENEST_NEXT_SETUP=$((Get-Item "$env:RUNNER_TEMP\next\*-setup.exe").FullName)" >> $env:GITHUB_ENV
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Install it
         shell: pwsh
         run: |
@@ -78,7 +94,6 @@ jobs:
           $app = Get-ChildItem "$env:LOCALAPPDATA\Notenest\*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
           if (-not $app) { throw 'Notenest was not installed' }
           "NOTENEST_EXE=$($app.FullName)" >> $env:GITHUB_ENV
-          "NOTENEST_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
       - name: Make the screen big enough for the window
         shell: pwsh
         continue-on-error: true
