@@ -28,7 +28,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: npm test
       - if: ${{ !cancelled() }}
-        run: cargo test -p notenest-core
+        run: cargo test -p notenest-core -p notenest-net
         working-directory: src-tauri
       - name: Check that locked notes cross over with Android
         if: ${{ !cancelled() }}

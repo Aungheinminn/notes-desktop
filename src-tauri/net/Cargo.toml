@@ -1,0 +1,15 @@
+[package]
+name = "notenest-net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+base64 = "0.23"
+notenest-core = { path = "../core" }
+rand = "0.10"
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
+url = "2"

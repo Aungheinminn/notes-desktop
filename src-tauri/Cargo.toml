@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "winsec"]
+members = ["core", "net", "winsec"]
 
 [package]
 name = "notenest"
@@ -15,7 +15,9 @@ tauri-build = "2"
 
 [dependencies]
 notenest-core = { path = "core" }
+notenest-net = { path = "net" }
 notenest-winsec = { path = "winsec" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = "2"
 tauri-plugin-opener = "2"

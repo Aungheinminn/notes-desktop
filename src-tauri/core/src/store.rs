@@ -7,12 +7,12 @@ use uuid::Uuid;
 
 use crate::vault::{is_sealed, Keys, Protect};
 
-const DEFAULT_FOLDER_ID: i64 = 1;
+pub(crate) const DEFAULT_FOLDER_ID: i64 = 1;
 const DELETED_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Settings that follow the account through server sync; the rest stay on this PC.
-const SYNCED_SETTINGS: [&str; 7] = ["theme", "language", "sort", "groupByDate", "ruledLines", "noteColors", "textSize"];
-const SYNCED_CHANGED_AT: &str = "syncedChangedAt";
+pub(crate) const SYNCED_SETTINGS: [&str; 7] = ["theme", "language", "sort", "groupByDate", "ruledLines", "noteColors", "textSize"];
+pub(crate) const SYNCED_CHANGED_AT: &str = "syncedChangedAt";
 
 /// `uid` names a row across devices, since `id` is only unique on one. `updatedAt` moves for text alone because
 /// lists sort by it; `changedAt` moves for every change, which is what merging needs.
@@ -58,8 +58,28 @@ INSERT INTO folders (id, name, uid) VALUES (1, 'Notes', 'default');
 /// The keys of locked notes, each already encrypted; see `vault.rs`.
 const SCHEMA_2: &str = "CREATE TABLE vault (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
+/// `synced` holds each item as the server last had it: a row here whose `changedAt` differs has changes to send, and
+/// an entry with nothing left here, or only a locked note, was deleted for good or locked since. `sync_meta` survives
+/// signing out so the same account carries on after. `account` is encrypted for this Windows account.
+const SCHEMA_3: &str = "
+CREATE TABLE synced (
+    kind TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    changedAt INTEGER NOT NULL,
+    PRIMARY KEY (kind, uid)
+);
+CREATE TABLE sync_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 0),
+    cursor INTEGER NOT NULL,
+    lastSyncAt INTEGER NOT NULL,
+    settingsAt INTEGER NOT NULL,
+    userId TEXT
+);
+CREATE TABLE account (id INTEGER PRIMARY KEY CHECK (id = 0), sealed TEXT NOT NULL);
+";
+
 /// Each brings the database one version on. Only ever add to the end.
-const MIGRATIONS: [&str; 2] = [SCHEMA_1, SCHEMA_2];
+const MIGRATIONS: [&str; 3] = [SCHEMA_1, SCHEMA_2, SCHEMA_3];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -137,7 +157,7 @@ pub struct Store {
     pub(crate) keys: Option<Keys>,
 }
 
-fn new_uid() -> String {
+pub(crate) fn new_uid() -> String {
     Uuid::new_v4().simple().to_string()
 }
 
@@ -172,7 +192,7 @@ impl Store {
         Self::with(Connection::open(path)?, protect, Box::new(system_clock))
     }
 
-    fn with(mut db: Connection, protect: Box<dyn Protect>, clock: Box<dyn Fn() -> i64 + Send>) -> Result<Store> {
+    pub(crate) fn with(mut db: Connection, protect: Box<dyn Protect>, clock: Box<dyn Fn() -> i64 + Send>) -> Result<Store> {
         db.pragma_update(None, "foreign_keys", true)?;
         db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -189,7 +209,7 @@ impl Store {
         Ok(Store { db, clock, protect, keys: None })
     }
 
-    fn now(&self) -> i64 {
+    pub(crate) fn now(&self) -> i64 {
         (self.clock)()
     }
 
@@ -305,13 +325,18 @@ impl Store {
         self.listed(id)
     }
 
-    /// Leaves the dates alone when nothing changed, so opening a note doesn't move it to the top.
-    pub fn save_note(&mut self, id: i64, body: &str, doc: Option<&str>) -> Result<Option<Note>> {
+    /// Leaves the dates alone when nothing changed, so opening a note doesn't move it to the top. `seen` is the
+    /// `updated_at` of the text the editor started from: when sync has brought in another since, that text is kept as
+    /// a note of its own rather than written over.
+    pub fn save_note(&mut self, id: i64, body: &str, doc: Option<&str>, seen: Option<i64>) -> Result<Option<Note>> {
         let Some(current) = self.note(id)? else { return Ok(None) };
         if current.locked && current.deleted_at.is_some() {
             return self.listed(id);
         }
         if (current.body.as_str(), current.doc.as_deref()) != (body, doc) {
+            if seen.is_some_and(|at| at != current.updated_at) {
+                crate::merge::keep_copy(&self.db, id)?;
+            }
             let (body, doc) = if current.locked { self.seal(body, doc)? } else { (body.to_owned(), doc.map(str::to_owned)) };
             let now = self.now();
             self.db.execute("UPDATE notes SET body = ?2, doc = ?3, updatedAt = ?4, changedAt = ?4 WHERE id = ?1", params![id, body, doc, now])?;
@@ -357,6 +382,11 @@ impl Store {
 
     pub fn set_pinned(&mut self, id: i64, pinned: bool) -> Result<()> {
         self.db.execute("UPDATE notes SET pinned = ?2, changedAt = ?3 WHERE id = ?1", params![id, pinned, self.now()])?;
+        Ok(())
+    }
+
+    pub fn set_priority(&mut self, id: i64, priority: bool) -> Result<()> {
+        self.db.execute("UPDATE notes SET priority = ?2, changedAt = ?3 WHERE id = ?1", params![id, priority, self.now()])?;
         Ok(())
     }
 
@@ -517,9 +547,9 @@ mod tests {
         let (mut s, now) = store();
         let id = add(&mut s, "Trip", 1);
         now.fetch_add(DAY, Ordering::SeqCst);
-        let same = s.save_note(id, "Trip", None).unwrap().unwrap();
+        let same = s.save_note(id, "Trip", None, None).unwrap().unwrap();
         assert_eq!(same.updated_at, 100 * DAY);
-        let edited = s.save_note(id, "Trip\nPack", None).unwrap().unwrap();
+        let edited = s.save_note(id, "Trip\nPack", None, None).unwrap().unwrap();
         assert_eq!(edited.updated_at, 101 * DAY);
         assert_eq!(edited.created_at, 100 * DAY);
     }
@@ -528,9 +558,9 @@ mod tests {
     fn making_a_rich_note_plain_again_is_a_change() {
         let (mut s, now) = store();
         let id = add(&mut s, "Trip", 1);
-        s.save_note(id, "Trip", Some("{}")).unwrap();
+        s.save_note(id, "Trip", Some("{}"), None).unwrap();
         now.fetch_add(DAY, Ordering::SeqCst);
-        assert_eq!(s.save_note(id, "Trip", None).unwrap().unwrap().updated_at, 101 * DAY);
+        assert_eq!(s.save_note(id, "Trip", None, None).unwrap().unwrap().updated_at, 101 * DAY);
     }
 
     #[test]
@@ -627,8 +657,8 @@ mod tests {
         let (mut s, _) = store();
         let plain = add(&mut s, "Plain", 1);
         let colored = add(&mut s, "Colored", 1);
-        s.save_note(plain, "Plain", Some(r#"{"blocks":[{"text":"Plain","style":"title"}]}"#)).unwrap();
-        s.save_note(colored, "Colored", Some(r#"{"blocks":[{"text":"Colored","colors":[[0,3,1]]}]}"#)).unwrap();
+        s.save_note(plain, "Plain", Some(r#"{"blocks":[{"text":"Plain","style":"title"}]}"#), None).unwrap();
+        s.save_note(colored, "Colored", Some(r#"{"blocks":[{"text":"Colored","colors":[[0,3,1]]}]}"#), None).unwrap();
         let notes = s.snapshot().unwrap().notes;
         assert!(notes.iter().find(|n| n.id == plain).unwrap().doc.is_none());
         assert!(notes.iter().find(|n| n.id == colored).unwrap().doc.is_some());
@@ -707,12 +737,12 @@ mod tests {
         let id = add(&mut s, "Diary", 1);
         s.lock_note(id).unwrap();
         now.fetch_add(DAY, Ordering::SeqCst);
-        assert_eq!(s.save_note(id, "Diary", None).unwrap().unwrap().updated_at, 100 * DAY);
-        s.save_note(id, "Diary\nToday", Some("{\"plain\":1}")).unwrap();
+        assert_eq!(s.save_note(id, "Diary", None, None).unwrap().unwrap().updated_at, 100 * DAY);
+        s.save_note(id, "Diary\nToday", Some("{\"plain\":1}"), None).unwrap();
         assert!(!stored(&s, id).contains("Today") && !stored(&s, id).contains("plain"));
 
         s.close_vault();
-        assert!(s.save_note(id, "Overwritten", None).is_err());
+        assert!(s.save_note(id, "Overwritten", None, None).is_err());
         assert!(s.discard_note(id).is_err());
         s.unlock_with_pin("1234").unwrap();
         let note = s.note(id).unwrap().unwrap();
@@ -747,7 +777,7 @@ mod tests {
         let listed = s.snapshot().unwrap().notes.remove(0);
         assert!(listed.locked && listed.body.is_empty());
         assert_eq!(s.note(id).unwrap().unwrap().body, "");
-        s.save_note(id, "", None).unwrap();
+        s.save_note(id, "", None, None).unwrap();
 
         s.restore_note(id).unwrap();
         assert!(s.snapshot().unwrap().notes.is_empty());

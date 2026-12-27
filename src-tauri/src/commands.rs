@@ -26,8 +26,8 @@ pub fn create_note(notes: State<'_, Notes>, note: NewNote) -> Result<Option<Note
 }
 
 #[tauri::command(async)]
-pub fn save_note(notes: State<'_, Notes>, id: i64, body: String, doc: Option<String>) -> Result<Option<Note>, String> {
-    with(&notes, |s| s.save_note(id, &body, doc.as_deref()))
+pub fn save_note(notes: State<'_, Notes>, id: i64, body: String, doc: Option<String>, seen: Option<i64>) -> Result<Option<Note>, String> {
+    with(&notes, |s| s.save_note(id, &body, doc.as_deref(), seen))
 }
 
 #[tauri::command(async)]
@@ -38,6 +38,11 @@ pub fn discard_note(notes: State<'_, Notes>, id: i64) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn set_pinned(notes: State<'_, Notes>, id: i64, pinned: bool) -> Result<(), String> {
     with(&notes, |s| s.set_pinned(id, pinned))
+}
+
+#[tauri::command(async)]
+pub fn set_priority(notes: State<'_, Notes>, id: i64, priority: bool) -> Result<(), String> {
+    with(&notes, |s| s.set_priority(id, priority))
 }
 
 #[tauri::command(async)]
