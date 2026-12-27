@@ -2,6 +2,7 @@ mod account;
 mod commands;
 mod drive;
 mod security;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -35,11 +36,13 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let store = open_store(app);
             app.manage(Notes(Mutex::new(store)));
             app.manage(account::Online::new());
             app.manage(drive::Backups::default());
+            app.manage(update::Updates::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -94,6 +97,8 @@ pub fn run() {
             drive::drive_auto,
             drive::copy_secret,
             drive::clear_clipboard,
+            update::check_update,
+            update::install_update,
             commands::open_link,
         ])
         .run(tauri::generate_context!())

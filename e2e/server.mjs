@@ -1,5 +1,7 @@
 /** Stands in for Google and the Notenest backend, so signing in and syncing can be tried without either. */
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import { gunzipSync } from "node:zlib";
 
 const json = (res, status, body) => {
@@ -133,4 +135,20 @@ export async function startServer() {
     /** As if another device had synced this change. */
     change: (note, patch) => put(state.notes, note.uid, { ...note, ...patch, updatedAt: Date.now(), changedAt: Date.now() }),
   };
+}
+
+/** Stands in for the release page. It has nothing new until `release` is called. */
+export async function startUpdates(certificate, setup) {
+  let version = null;
+  const server = createSecureServer({ pfx: readFileSync(certificate), passphrase: "test" }, (req, res) => {
+    if (req.url === "/setup.exe") {
+      const file = readFileSync(setup);
+      res.writeHead(200, { "Content-Length": file.length });
+      return res.end(file);
+    }
+    if (!version) return json(res, 204);
+    json(res, 200, { version, platforms: { "windows-x86_64": { signature: readFileSync(`${setup}.sig`, "utf8"), url: `https://localhost:${server.address().port}/setup.exe` } } });
+  });
+  await new Promise((resolve) => server.listen(0, "localhost", resolve));
+  return { url: `https://localhost:${server.address().port}/latest.json`, release: (v) => { version = v; } };
 }

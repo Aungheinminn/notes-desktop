@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { AccountSettings } from "./AccountSettings";
 import { DriveSettings } from "./DriveSettings";
 import { changePin, removePin } from "./locked";
+import { AboutSettings } from "./Update";
 import { closeMenu, MenuItem, openMenu, under, useOverlay } from "./overlay";
 
 type Choice<T> = [value: T, label: string, size?: number];
@@ -68,6 +69,7 @@ export function SettingsPage() {
           <button className="sr" type="button" onClick={() => void changePin()}><span className="l">{t(hasPin ? "change_pin" : "set_up_pin")}</span><Icon name="Chevron" size={15} /></button>
           {hasPin && <button className="sr" type="button" onClick={removePin}><span className="l red">{t("remove_pin")}</span></button>}
         </Group>
+        <AboutSettings />
       </div>
     </section>
   );

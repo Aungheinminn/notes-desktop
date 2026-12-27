@@ -4,6 +4,7 @@ import { colorName, folderName, isLive, NOTE_COLORS, syncAgo, type View } from "
 import { allNotes, canSync, go, moveNote, newNote, openSearch, setSetting, sync, useStore } from "../store";
 import { folderMenu, labelMenu, newFolder, newLabel } from "./actions";
 import { Icon } from "./Icon";
+import { askUpdate } from "./Update";
 
 export const DRAG_TYPE = "application/x-notenest-note";
 
@@ -114,6 +115,7 @@ export function Sidebar() {
       <div className="side-f">
         {deleted > 0 && <Row icon={<Icon name="Delete" />} name={t("recently_deleted")} count={deleted} current={view.t === "deleted"} onClick={show({ t: "deleted" })} />}
         {canSync(state) && <SyncLine />}
+        {state.update && <button className="row upd" type="button" onClick={() => askUpdate(state.update!)}><Icon name="Restore" /><span className="n">{t("update_to", state.update)}</span></button>}
         <Row icon={<Icon name="Settings" />} name={t("settings")} current={view.t === "settings"} onClick={show({ t: "settings" })} />
       </div>
     </nav>

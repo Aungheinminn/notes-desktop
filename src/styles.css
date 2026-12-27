@@ -322,6 +322,8 @@ dialog::backdrop { background: none; }
 .blk { margin: 10px 0; white-space: normal; user-select: none; }
 .ed td textarea { display: block; width: 100%; min-height: 35px; field-sizing: content; resize: none; border: 0; outline: 0; background: none; padding: 7px 10px; line-height: inherit; font-size: inherit; overflow: hidden; }
 .tbl:focus-within td textarea:placeholder-shown { background: var(--hover); }
+.row.upd { color: var(--accent); font-weight: 600; }
+.prog { display: block; width: 100%; height: 6px; margin-bottom: 6px; accent-color: var(--accent); }
 .sync { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 10px; font-size: 12px; color: var(--sec); }
 .sync span { flex: 1; min-width: 0; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--div); border-top-color: var(--accent); animation: sp .9s linear infinite; flex: none; }

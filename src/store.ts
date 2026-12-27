@@ -29,6 +29,8 @@ interface State {
   /** Read when Settings opens and after each backup; null until then. */
   drive: DriveStatus | null;
   driveBusy: DriveBusy;
+  /** The version of a newer Notenest, once one is out. */
+  update: string | null;
   draft: Note | null;
   settings: Settings;
   lang: Lang;
@@ -53,7 +55,7 @@ const derived = (settings: Settings) => ({
 
 export const useStore = create<State>(() => ({
   ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false },
-  account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", drive: null, driveBusy: null, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
+  account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", drive: null, driveBusy: null, update: null, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
   view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null,
 }));
 const get = useStore.getState;
@@ -204,6 +206,7 @@ export async function start() {
     await openFirst();
     void onOpened();
     scheduleAutoBackup();
+    scheduleUpdateChecks();
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -470,6 +473,24 @@ export async function setSyncOn(on: boolean) {
   await setSetting("syncOn", on);
   if (on) return sync();
   set({ sync: "idle" });
+}
+
+/* ---------- updates ---------- */
+
+/** Throws when it couldn't find out. */
+export async function checkForUpdate(): Promise<boolean> {
+  const found = await api.checkUpdate();
+  set({ update: found?.version ?? null });
+  return found !== null;
+}
+
+const UPDATE_CHECK_MS = 6 * 3_600_000;
+
+/** Being offline is nothing to tell anyone about; the next check comes by itself. */
+function scheduleUpdateChecks() {
+  const check = () => void checkForUpdate().catch(() => {});
+  setTimeout(check, 5_000);
+  setInterval(check, UPDATE_CHECK_MS);
 }
 
 /* ---------- automatic backup ---------- */

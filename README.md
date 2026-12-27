@@ -39,6 +39,18 @@ Nothing has to be installed locally.
 - **CI** checks types and runs the unit tests on every push to `main`. It uploads `package-lock.json` and `Cargo.lock`, to commit after a dependency changes.
 - **Windows** (run by hand from the Actions tab) builds the installer, installs it, uses the app like a person would and uploads the installer and screenshots.
 
+## Updates
+
+The app looks for a newer version when it opens and every six hours, by reading `latest.json` from the newest GitHub release. It installs only what is signed with the key whose public half is in `tauri.conf.json`.
+
+The private key and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Locally they live in `release-key/`, which is git-ignored. After cloning, turn on the hook that refuses to commit key files even when staged with `git add -f`:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Keep a copy of the key and its password somewhere off this machine too. If it is lost, no future release can update existing installs.
+
 ## Releasing
 
 Set the version in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, write `.github/release-notes.md`, and push a tag such as `v0.2.0`. The Windows workflow builds and tests the installer and only then publishes the release.

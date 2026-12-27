@@ -1,0 +1,10 @@
+#!/bin/sh
+# Rejects signing keys even when they were staged with `git add -f`.
+blocked=$(git diff --cached --name-only --diff-filter=ACMR |
+  grep -E '(^|/)release-key/|\.(p12|pfx|key|pk8|pem)$')
+if [ -n "$blocked" ]; then
+  echo "Refusing to commit signing key files:" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <file>" >&2
+  exit 1
+fi

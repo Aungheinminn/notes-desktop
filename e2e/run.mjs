@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import { startServer } from "./server.mjs";
+import { startServer, startUpdates } from "./server.mjs";
 
 const exe = process.env.NOTENEST_EXE;
 assert(exe, "NOTENEST_EXE must point at the installed app");
@@ -18,6 +18,7 @@ let data = mkdtempSync(join(tmpdir(), "notenest-"));
 const PORT = 9333;
 const DAY = 86_400_000;
 const server = await startServer();
+const updates = await startUpdates(process.env.TEST_CERTIFICATE, process.env.NOTENEST_SETUP);
 
 /** What the desktop and the app's processes look like, for when its window can't be reached. */
 function diagnose(app, stderr) {
@@ -32,21 +33,31 @@ function diagnose(app, stderr) {
     Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | Format-Table LocalAddress, State, OwningProcess
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'notenest' | Format-List Message
   `], { encoding: "utf8" });
-  console.error("exit code:", app.exitCode, "\nstderr:", stderr, "\n", stdout);
+  console.error("exit code:", app?.exitCode, "\nstderr:", stderr, "\n", stdout);
 }
 
 async function launch() {
+  const app = spawnApp();
+  return { app, ...(await connect(app)) };
+}
+
+function spawnApp() {
   const app = spawn(exe, [], {
-    env: { ...process.env, NOTENEST_DATA_DIR: data, NOTENEST_TEST_SERVER: server.url, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
+    env: { ...process.env, NOTENEST_DATA_DIR: data, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
   });
+  return app;
+}
+
+/** Reaches the window of the app that is running, whoever started it. */
+async function connect(app) {
   let stderr = "";
-  app.stderr.on("data", (d) => { stderr += d; });
+  app?.stderr.on("data", (d) => { stderr += d; });
   let refused;
-  const exited = new Promise((resolve) => app.once("exit", resolve));
+  const exited = new Promise((resolve) => app?.once("exit", resolve));
   let browser;
   for (let tries = 0; !browser; tries++) {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((e) => { refused = e; return null; });
-    if (!browser && (tries >= 60 || app.exitCode !== null)) {
+    if (!browser && (tries >= 120 || (app && app.exitCode !== null))) {
       diagnose(app, stderr);
       throw new Error("the app's window never came up", { cause: refused });
     }
@@ -59,7 +70,7 @@ async function launch() {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.locator(".side").waitFor();
-  return { app, browser, page, errors, exited };
+  return { browser, page, errors, exited };
 }
 
 /** Closes from the title bar, so what was just typed has to be saved on the way out. */
@@ -168,6 +179,27 @@ async function backUp(page) {
   await page.locator(".toast", { hasText: "Already up to date" }).waitFor();
   assert(await setting("Back up locked notes only").isDisabled());
   check("a second backup finds nothing to upload");
+}
+
+/** Takes an update the way a person would, and finds everything still there in the new version. */
+async function takeUpdate() {
+  const old = await launch();
+  const { page } = old;
+  await page.locator(".row", { hasText: "Settings" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.locator(".toast", { hasText: "You have the latest version" }).waitFor();
+  updates.release("99.0.0");
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.locator(".row", { hasText: "Update to 99.0.0" }).click();
+  await shot(page, "update-ready");
+  await page.locator("dialog").getByRole("button", { name: "Update now" }).click();
+  assert.equal(await Promise.race([old.exited, wait(60_000, "still running")]), 0, "the app makes way for the installer");
+  await old.browser.close().catch(() => {});
+  const { browser, page: next } = await connect(null);
+  await next.locator(".card", { hasText: "Weekend trip" }).waitFor();
+  await shot(next, "after-the-update");
+  await browser.close().catch(() => {});
+  check("an update downloads, installs and opens again with every note still there");
 }
 
 /** Another PC with nothing on it, signed in to the same Google account but without sync. */
@@ -505,6 +537,7 @@ try {
   await until("the last change to go up", () => server.note("Gift ideas")?.body.includes("and a mug"));
   check("text typed just before closing is still there after a restart, locked notes open again, and closing sends the last change");
   await restoreElsewhere();
+  await takeUpdate();
 } catch (e) {
   await app.page.screenshot({ path: join(out, "failed.png") }).catch(() => {});
   console.error("window errors:", app.errors);

@@ -134,5 +134,7 @@ export const api = {
   driveAuto: () => invoke<"done" | "retry" | "paused" | "skipped">("drive_auto"),
   copySecret: (text: string) => invoke<number | null>("copy_secret", { text }),
   clearClipboard: (copied: number) => invoke<void>("clear_clipboard", { copied }),
+  checkUpdate: () => invoke<{ version: string } | null>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 };
