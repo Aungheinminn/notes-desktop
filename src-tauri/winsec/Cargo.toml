@@ -8,10 +8,14 @@ publish = false
 sha2 = "0.11"
 windows = { version = "0.62.2", features = [
     "Foundation",
+    "Networking_Connectivity",
     "Security_Credentials",
     "Security_Cryptography",
     "Storage_Streams",
     "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Power",
     "Win32_Security_Cryptography",
     "Win32_UI_WindowsAndMessaging",
 ] }

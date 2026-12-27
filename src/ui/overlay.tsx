@@ -22,24 +22,27 @@ export interface PinSpec {
   notice?: string;
   /** The PIN was right, or the new one is saved. The vault is open. */
   done: () => void;
+  /** Keeps a new PIN some other way than on its own. */
+  save?: (pin: string) => Promise<void>;
   forgot?: () => void;
   closed?: () => void;
 }
 
 interface Toast { id: number; message: string; action?: string; run?: () => void }
 
-export const useOverlay = create<{ menu: MenuSpec | null; dialog: ReactNode; pin: PinSpec | null; toast: Toast | null }>(() => ({ menu: null, dialog: null, pin: null, toast: null }));
+export const useOverlay = create<{ menu: MenuSpec | null; dialog: ReactNode; secret: boolean; pin: PinSpec | null; toast: Toast | null }>(() => ({ menu: null, dialog: null, secret: false, pin: null, toast: null }));
 const set = useOverlay.setState;
 
 export const closeMenu = () => set({ menu: null });
 export function openMenu(menu: MenuSpec) {
   set({ menu: useOverlay.getState().menu?.from === menu.from && menu.from ? null : menu });
 }
-export const openDialog = (dialog: ReactNode) => set({ dialog, menu: null });
+/** `secret` keeps it out of screenshots and screen sharing. */
+export const openDialog = (dialog: ReactNode, secret = false) => set({ dialog, secret, menu: null });
 /** The message goes too: its Undo could put back a locked note's text from before it was edited. */
 export const askPin = (pin: PinSpec) => set({ pin, menu: null, dialog: null, toast: null });
 export const closePin = () => set({ pin: null });
-export const closeDialog = () => set({ dialog: null });
+export const closeDialog = () => set({ dialog: null, secret: false });
 
 let toastId = 0;
 export const toast = (message: string, action?: string, run?: () => void) => set({ toast: { id: ++toastId, message, action, run } });

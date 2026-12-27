@@ -15,7 +15,7 @@ const FILLED_MS = 150;
 
 /** Always dark, whatever the theme, as on the phone. */
 export function Pin({ spec }: { spec: PinSpec }) {
-  const { mode, title, notice, done, forgot, closed } = spec;
+  const { mode, title, notice, done, save = api.savePin, forgot, closed } = spec;
   const steps = STEPS[mode];
   const [at, setAt] = useState(0);
   const [digits, setDigits] = useState("");
@@ -45,7 +45,7 @@ export function Pin({ spec }: { spec: PinSpec }) {
       setAt(steps.indexOf("new"));
       setError(t("pins_no_match"));
     } else {
-      await api.savePin(pin);
+      await save(pin);
       closePin();
       done();
     }

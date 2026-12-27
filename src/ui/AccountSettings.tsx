@@ -19,7 +19,7 @@ function DeleteDialog({ onDelete }: { onDelete: () => void }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <DialogCard title={t("delete_account_title")} message={t("delete_account_message_now")}
+    <DialogCard title={t("delete_account_title")} message={t("delete_account_message")}
       actions={[{ label: t("cancel") }, { label: left ? t("delete_countdown", left) : t("delete"), danger: true, disabled: left > 0, run: () => { closeDialog(); onDelete(); } }]} />
   );
 }
@@ -74,7 +74,7 @@ export function AccountSettings() {
             <button className="sr" type="button" onClick={() => void start("signIn")}><span className="gm">G</span><span className="l">{t("sign_in_with_google")}</span><Icon name="Chevron" size={15} /></button>
           )}
         </div>
-        <p className="fn">{t("sign_in_footnote_now")}</p>
+        <p className="fn">{t("sign_in_footnote_sync")}</p>
       </>
     );
   }
@@ -87,7 +87,7 @@ export function AccountSettings() {
       <h3>{t("account")}</h3>
       <div className="sg">
         <div className="sr"><span className="av">{[...name][0]?.toUpperCase()}</span><span className="l">{name}{account.email && account.name && <small>{account.email}</small>}</span></div>
-        <button className="sr" type="button" disabled={busy !== null} onClick={() => confirm(t("sign_out_title"), t("sign_out_message_now"), t("sign_out"), () => void signOut())}><span className="l red">{t("sign_out")}</span></button>
+        <button className="sr" type="button" disabled={busy !== null} onClick={() => confirm(t("sign_out_title"), t("sign_out_message_sync"), t("sign_out"), () => void signOut())}><span className="l red">{t("sign_out")}</span></button>
         {account.hasServerAccount && (
           <button className="sr" type="button" disabled={busy !== null} onClick={() => openDialog(<DeleteDialog onDelete={() => void remove()} />)}><span className="l red">{t("delete_account")}</span>{busy === "delete" && <i className="spin" />}</button>
         )}

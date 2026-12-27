@@ -20,4 +20,4 @@ pub use merge::{RestoreMode, RestoreSummary};
 pub use store::{Error, Folder, Label, NewNote, Note, Result, Snapshot, Store};
 pub use sync::{Db, SyncError, SyncInfo};
 pub use vault::{AdoptResult, PinCheck, Protect, VaultKeys, VaultStatus};
-pub use recovery::is_recovery_key;
+pub use recovery::opens_key_file;

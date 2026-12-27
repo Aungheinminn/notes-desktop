@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::drive::Backups;
 use crate::Notes;
 
 /// Set when the app is built; without them it works, but Settings says sign-in isn't set up.
@@ -16,8 +17,10 @@ const GOOGLE_CLIENT_SECRET: Option<&str> = option_env!("NOTES_DESKTOP_CLIENT_SEC
 
 pub struct Online {
     server: Option<HttpServer>,
-    google: Option<GoogleClient>,
-    cancel_sign_in: AtomicBool,
+    pub google: Option<GoogleClient>,
+    /// Where Google Drive is, when it is a stand-in for tests.
+    pub test_drive: Option<String>,
+    pub cancel_sign_in: AtomicBool,
     /// Moves on to make a running sync give up before its next write.
     sync_generation: AtomicU64,
     syncing: Mutex<()>,
@@ -28,12 +31,14 @@ impl Online {
         let given = |value: Option<&'static str>| value.filter(|v| !v.is_empty());
         let mut google = given(GOOGLE_CLIENT_ID).zip(given(GOOGLE_CLIENT_SECRET)).map(|(id, secret)| GoogleClient::new(id, secret));
         let mut server = given(API_BASE_URL).map(HttpServer::new);
+        let mut test_drive = None;
         // A stand-in for Google and the server, for tests. Only one on this very PC is ever accepted.
         if let Some(base) = std::env::var("NOTENEST_TEST_SERVER").ok().filter(|url| url.starts_with("http://127.0.0.1:")) {
             google = Some(GoogleClient::new("test-client", "test-secret").with_urls(format!("{base}/google/auth"), format!("{base}/google/token")));
             server = Some(HttpServer::new(&base));
+            test_drive = Some(base);
         }
-        Online { server, google, cancel_sign_in: AtomicBool::new(false), sync_generation: AtomicU64::new(0), syncing: Mutex::new(()) }
+        Online { server, google, test_drive, cancel_sign_in: AtomicBool::new(false), sync_generation: AtomicU64::new(0), syncing: Mutex::new(()) }
     }
 
     fn stop_sync(&self) {
@@ -41,25 +46,31 @@ impl Online {
     }
 }
 
-struct AppDb<'a> {
+pub struct AppDb<'a> {
     notes: &'a Notes,
-    /// For a sync: the generation it belongs to.
-    sync: Option<(&'a Online, u64)>,
+    /// For long work: the counter that moves on when it should give up, and where it stood at the start.
+    until: Option<(&'a AtomicU64, u64)>,
+}
+
+impl<'a> AppDb<'a> {
+    pub fn until(notes: &'a Notes, counter: &'a AtomicU64) -> AppDb<'a> {
+        AppDb { notes, until: Some((counter, counter.load(Ordering::SeqCst))) }
+    }
 }
 
 impl Db for AppDb<'_> {
     fn run<T>(&self, step: impl FnOnce(&mut Store) -> StoreResult<T>) -> Result<T, SyncError> {
         let mut store = self.notes.0.lock().map_err(|_| SyncError::Stopped)?;
-        // Checked with the store held, so nothing is written once `stop_sync` has returned and the store was free.
-        if self.sync.is_some_and(|(online, at)| online.sync_generation.load(Ordering::SeqCst) != at) {
+        // Checked with the store held, so nothing is written once the counter has moved and the store was free.
+        if self.until.is_some_and(|(counter, at)| counter.load(Ordering::SeqCst) != at) {
             return Err(SyncError::Stopped);
         }
         Ok(step(store.as_mut().map_err(|_| SyncError::Stopped)?)?)
     }
 }
 
-fn db(notes: &Notes) -> AppDb<'_> {
-    AppDb { notes, sync: None }
+pub fn db(notes: &Notes) -> AppDb<'_> {
+    AppDb { notes, until: None }
 }
 
 #[derive(Serialize)]
@@ -82,6 +93,12 @@ pub struct PageText {
     title: String,
     done: String,
     cancelled: String,
+}
+
+impl From<PageText> for Page {
+    fn from(p: PageText) -> Page {
+        Page { title: p.title, done: p.done, cancelled: p.cancelled }
+    }
 }
 
 #[derive(Serialize)]
@@ -116,11 +133,11 @@ pub fn account(notes: State<'_, Notes>, online: State<'_, Online>) -> Result<Acc
 fn ask_google(app: &AppHandle, online: &Online, page: PageText) -> Result<SignedIn, SignInResult> {
     let google = online.google.as_ref().ok_or(SignInResult::NotSetUp)?;
     online.cancel_sign_in.store(false, Ordering::SeqCst);
-    let page = Page { title: page.title, done: page.done, cancelled: page.cancelled };
+    let page = page.into();
     let open = |url: &str| app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());
     google.sign_in(&page, open, || online.cancel_sign_in.load(Ordering::SeqCst)).map_err(|e| match e {
         GoogleError::Cancelled => SignInResult::Cancelled,
-        GoogleError::Failed(_) => SignInResult::GoogleFailed,
+        GoogleError::Offline | GoogleError::NeedsPerson | GoogleError::Failed(_) => SignInResult::GoogleFailed,
     })
 }
 
@@ -163,15 +180,20 @@ pub fn refresh_account(notes: State<'_, Notes>, online: State<'_, Online>) -> Re
 }
 
 #[tauri::command(async)]
-pub fn sign_out(notes: State<'_, Notes>, online: State<'_, Online>) -> Result<(), String> {
+pub fn sign_out(notes: State<'_, Notes>, online: State<'_, Online>, backups: State<'_, Backups>) -> Result<(), String> {
     online.stop_sync();
+    backups.stop();
     db(&notes).run(|s| s.sign_out()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-pub fn delete_account(notes: State<'_, Notes>, online: State<'_, Online>) -> Result<bool, String> {
+pub fn delete_account(notes: State<'_, Notes>, online: State<'_, Online>, backups: State<'_, Backups>) -> Result<bool, String> {
     let Some(server) = &online.server else { return Ok(false) };
-    core::delete_account(&db(&notes), server, || online.stop_sync()).map_err(|e| e.to_string())
+    let gone = core::delete_account(&db(&notes), server, || online.stop_sync()).map_err(|e| e.to_string())?;
+    if gone {
+        backups.stop();
+    }
+    Ok(gone)
 }
 
 #[tauri::command(async)]
@@ -184,6 +206,5 @@ pub fn stop_sync(online: State<'_, Online>) {
 pub fn sync(notes: State<'_, Notes>, online: State<'_, Online>) -> SyncOutcome {
     let Some(server) = &online.server else { return SyncOutcome::Off };
     let Ok(_running) = online.syncing.try_lock() else { return SyncOutcome::Stopped };
-    let at = online.sync_generation.load(Ordering::SeqCst);
-    core::run_sync(&AppDb { notes: &notes, sync: Some((&online, at)) }, server)
+    core::run_sync(&AppDb::until(&notes, &online.sync_generation), server)
 }

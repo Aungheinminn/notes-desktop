@@ -66,6 +66,7 @@ export function App() {
   const { ready, error, settings, lang, dark, view, pane, sidebarOpen, searching } = useStore();
   const [width, setWidth] = useState(widthClass);
   const pin = useOverlay((o) => o.pin);
+  const secretDialog = useOverlay((o) => o.secret);
   const secret = view.t === "locked" || pin !== null;
 
   useEffect(() => {
@@ -94,7 +95,7 @@ export function App() {
   }, []);
 
   // Keeps locked notes and PIN entry out of screenshots and screen sharing.
-  useEffect(() => { void getCurrentWindow().setContentProtected(secret); }, [secret]);
+  useEffect(() => { void getCurrentWindow().setContentProtected(secret || secretDialog); }, [secret, secretDialog]);
   useEffect(() => {
     if (!secret) return;
     let timer = 0;

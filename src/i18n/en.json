@@ -275,7 +275,7 @@
   "reset_key_title": "Reset the locked-notes key?",
   "reset_key_message": "Notenest makes new keys for your locked notes and a new recovery key, then backs up. Your old recovery key stops opening anything in Google Drive. Your other devices will ask for the new recovery key. Use this if someone else may know your recovery key. Copies they already downloaded can’t be taken back.",
   "reset_key_confirm": "Reset",
-  "sign_in_footnote_sync": "Optional. Signed out, your notes stay on this PC. Sign in to sync your normal notes through the Notenest server and back them up to Google Drive below. Locked notes never go to the server, only to your Drive backup, encrypted.",
+  "sign_in_footnote_sync": "Optional. Your notes stay on this PC. Sign in to back them up to Google Drive below, and to ask for sync between your devices.",
   "sign_out_message_sync": "Your notes stay on this PC and stop syncing. To sync again or back up to Google Drive, you’ll need to sign in again.",
   "delete_account": "Delete account",
   "delete_account_title": "Delete your Notenest account?",
@@ -329,15 +329,13 @@
   "sync_switch": "Sync notes",
   "sync_off_footnote": "This PC isn’t syncing. Notes already on the server stay there.",
   "sync_blocked": "Sync isn’t available for your account",
-  "sync_blocked_footnote": "Your notes stay on this PC.",
+  "sync_blocked_footnote": "Your notes stay on this PC, and Google Drive backup still works.",
   "sync_request_failed": "Couldn’t send the request. Check your connection.",
   "sync_request_other_account": "Choose the Google account you’re signed in with.",
   "sync_now": "Sync now",
   "browser_wait": "Finish signing in to Google in your browser.",
   "browser_done": "You can close this tab and go back to Notenest.",
   "browser_cancelled": "You’re not signed in. You can close this tab.",
-  "sign_in_footnote_now": "Optional. Your notes stay on this PC. Sign in to ask for sync between your devices.",
-  "sign_out_message_now": "Your notes stay on this PC and stop syncing. To sync again, you’ll need to sign in again.",
-  "delete_account_message_now": "This removes your synced notes, folders, labels and settings from the Notenest server. Notes on this PC stay.",
-  "delete_countdown": "Delete (%1$d)"
+  "delete_countdown": "Delete (%1$d)",
+  "browser_drive": "Let Notenest use its own part of your Google Drive, in your browser."
 }

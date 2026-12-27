@@ -34,11 +34,12 @@ export interface Settings {
   colorsOpen: boolean;
   /** Whether this PC syncs, once the account may. */
   syncOn: boolean;
+  autoBackup: "OFF" | "DAILY" | "EVERY_3_DAYS" | "WEEKLY";
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "SYSTEM", language: "SYSTEM", sort: "EDITED", groupByDate: true, ruledLines: false, noteColors: true, textSize: "MEDIUM",
-  pinnedCollapsed: false, labelsOpen: true, colorsOpen: false, syncOn: true,
+  pinnedCollapsed: false, labelsOpen: true, colorsOpen: false, syncOn: true, autoBackup: "DAILY",
 };
 
 export interface Snapshot { folders: Folder[]; labels: Label[]; notes: Note[]; settings: Partial<Settings> }
@@ -62,6 +63,22 @@ export interface Account {
 }
 export type SignInResult = "ok" | "cancelled" | "googleFailed" | "serverFailed" | "otherAccount" | "notSetUp";
 export type SyncOutcome = "done" | "retry" | "failed" | "signedOut" | "off" | "stopped";
+export interface DriveStatus {
+  lastBackupAt: number | null;
+  lastLockedBackupAt: number | null;
+  autoPaused: boolean;
+  lockedChanges: "noLockedNotes" | "changed" | "unchanged";
+}
+export type DriveAccess = "ok" | "cancelled" | "failed" | "offline" | "otherAccount" | "signedOut";
+export type DriveTask = { kind: "backUp" | "backUpLocked" | "createRecoveryKey" | "resetKey" } | { kind: "restore"; mode: "merge" | "replace" };
+export interface Merged { added: number; updated: number; conflicts: number }
+export type DriveReply =
+  | { kind: "backedUp"; copyFailed: boolean; lockedSame: boolean; upToDate: boolean; fromDrive: Merged | null }
+  | { kind: "lockedBackedUp"; upToDate: boolean }
+  | { kind: "restored"; summary: Merged }
+  | { kind: "noBackup" | "needsRecoveryKey" | "needsKeyFromDrive" | "keyMissing" }
+  | { kind: "newKey"; code: string }
+  | { kind: "failed"; reason: "offline" | "access" | "unreadable" | "vaultClosed" | "signedOut" | "other" };
 interface Page { title: string; done: string; cancelled: string }
 
 export const api = {
@@ -108,5 +125,14 @@ export const api = {
   deleteAccount: () => invoke<boolean>("delete_account"),
   stopSync: () => invoke<void>("stop_sync"),
   sync: () => invoke<SyncOutcome>("sync"),
+  driveAccess: (page: Page) => invoke<DriveAccess>("drive_access", { page }),
+  driveStatus: () => invoke<DriveStatus>("drive_status"),
+  driveTask: (task: DriveTask) => invoke<DriveReply>("drive_task", { task }),
+  driveHoldKeys: () => invoke<boolean>("drive_hold_keys"),
+  driveCheckCode: (code: string) => invoke<boolean | null>("drive_check_code", { code }),
+  driveAdopt: (code: string, pin: string | null) => invoke<"done" | "wrongKey" | "vaultClosed">("drive_adopt", { code, pin }),
+  driveAuto: () => invoke<"done" | "retry" | "paused" | "skipped">("drive_auto"),
+  copySecret: (text: string) => invoke<number | null>("copy_secret", { text }),
+  clearClipboard: (copied: number) => invoke<void>("clear_clipboard", { copied }),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 };

@@ -26,6 +26,12 @@ Signing in opens Google in the browser, which answers to a port this PC listens 
 
 The Windows build reads the repository variables `NOTES_API_BASE_URL` and `NOTES_DESKTOP_CLIENT_ID` and the secret `NOTES_DESKTOP_CLIENT_SECRET`, from a Google client of type **Desktop app**. The backend has to know the same client ID as `GOOGLE_DESKTOP_CLIENT_ID`.
 
+## Google Drive backup
+
+Works only while signed in. The first backup asks for Google's permission in the browser. The files, the recovery key and the readable copy in My Drive are the Android app's own (`backup.rs`, `recovery.rs`, `mirror.rs` and `drive.rs` in `src-tauri/core/src`), so either app restores the other's backups. A change to any of them has to be made in both.
+
+Signing out forgets the permission on this PC but doesn't revoke it with Google, which would take it from the person's phones too. Automatic backup runs while the app is open, on an unmetered connection and with the battery not low.
+
 ## Building
 
 Nothing has to be installed locally.
@@ -36,7 +42,3 @@ Nothing has to be installed locally.
 ## Releasing
 
 Set the version in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, write `.github/release-notes.md`, and push a tag such as `v0.2.0`. The Windows workflow builds and tests the installer and only then publishes the release.
-
-## Not built yet
-
-Google Drive backup.

@@ -32,10 +32,14 @@ mod imp {
 
     use sha2::{Digest, Sha256};
     use windows::core::{h, w, Array, Result, HSTRING, PCWSTR};
+    use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
     use windows::Security::Credentials::{KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus};
     use windows::Security::Cryptography::CryptographicBuffer;
-    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
 
     use super::HelloError;
@@ -67,6 +71,59 @@ mod imp {
         unsafe {
             CryptUnprotectData(&blob(sealed), None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
             Some(take(out))
+        }
+    }
+
+    const UNICODE_TEXT: u32 = 13;
+    /// Below this a battery counts as low.
+    const LOW_BATTERY: u8 = 20;
+
+    /// Whether a backup nobody asked for may run now: not on a connection that charges by use, nor on a low battery.
+    pub fn good_time_for_backup() -> bool {
+        let unmetered = NetworkInformation::GetInternetConnectionProfile()
+            .and_then(|p| p.GetConnectionCost())
+            .and_then(|c| c.NetworkCostType())
+            .is_ok_and(|cost| cost == NetworkCostType::Unrestricted);
+        let mut power = SYSTEM_POWER_STATUS::default();
+        // 255 is a PC that doesn't know, most often one without a battery.
+        let charged = unsafe { GetSystemPowerStatus(&mut power) }.is_err() || power.ACLineStatus == 1 || power.BatteryLifePercent > LOW_BATTERY;
+        unmetered && charged
+    }
+
+    unsafe fn put_on_clipboard(format: u32, bytes: &[u8]) -> Result<()> {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), GlobalLock(memory).cast(), bytes.len());
+        let _ = GlobalUnlock(memory);
+        // Windows owns the memory from here.
+        SetClipboardData(format, Some(HANDLE(memory.0))).map(drop)
+    }
+
+    /// Copies text and asks Windows to keep it out of the clipboard history and off other devices. Returns a number
+    /// for `clear_clipboard`.
+    pub fn copy_secret(text: &str) -> Option<u32> {
+        let wide: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        unsafe {
+            OpenClipboard(None).ok()?;
+            let copied = EmptyClipboard().and_then(|()| {
+                put_on_clipboard(UNICODE_TEXT, &wide)?;
+                for format in [w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
+                    put_on_clipboard(RegisterClipboardFormatW(format), &0u32.to_le_bytes())?;
+                }
+                Ok(())
+            });
+            let _ = CloseClipboard();
+            copied.ok()?;
+            Some(GetClipboardSequenceNumber())
+        }
+    }
+
+    /// Empties the clipboard, unless something else was copied since `copy_secret`.
+    pub fn clear_clipboard(copied: u32) {
+        unsafe {
+            if GetClipboardSequenceNumber() == copied && OpenClipboard(None).is_ok() {
+                let _ = EmptyClipboard();
+                let _ = CloseClipboard();
+            }
         }
     }
 

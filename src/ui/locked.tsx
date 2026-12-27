@@ -4,7 +4,7 @@ import { closeVault, lockNote, refreshVault, showLocked, useStore } from "../sto
 import { confirm, DialogCard } from "./Dialog";
 import { askPin, openDialog, toast, type PinSpec } from "./overlay";
 
-const tell = (title: string, message: string) => openDialog(<DialogCard title={title} message={message} actions={[{ label: t("close"), primary: true }]} />);
+export const tell = (title: string, message: string) => openDialog(<DialogCard title={title} message={message} actions={[{ label: t("close"), primary: true }]} />);
 
 /** Opens the vault with Windows Hello. Says why when it couldn't, except when the person called it off. */
 async function withHello(then: () => void) {
@@ -37,9 +37,16 @@ function ask(spec: PinSpec) {
 }
 
 /** A PIN that was just made is the only way in until Windows Hello has a copy too. */
-async function addHelloCopy() {
+export async function addHelloCopy() {
   if (!(await refreshVault()).hasDeviceCopy) await api.addHelloCopy().catch((e) => { console.error(e); });
   if (!(await refreshVault()).hasDeviceCopy) tell(t("forgot_pin"), t("forgot_pin_not_ready"));
+}
+
+/** Asks for the PIN, or Windows Hello without one, then runs `then` while the vault is open. */
+export async function openVault(title: string, then: () => void) {
+  const { hasPin } = await refreshVault();
+  if (hasPin) ask({ mode: "unlock", title, done: then });
+  else await withHello(then);
 }
 
 /** Ctrl+Shift+L. */

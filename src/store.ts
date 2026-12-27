@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, DEFAULT_SETTINGS, type Account, type Folder, type Label, type Note, type Settings, type SignInResult, type VaultStatus } from "./api";
+import { api, DEFAULT_SETTINGS, type Account, type DriveStatus, type Folder, type Label, type Note, type Settings, type SignInResult, type VaultStatus } from "./api";
 import { setLang, t, type Lang } from "./i18n";
 import { arrange, DEFAULT_FOLDER_ID, folderName, inView, type View } from "./lib/notes";
 import { toast } from "./ui/overlay";
@@ -11,6 +11,8 @@ export const DRAFT_ID = 0;
 export interface Session { key: number; noteId: number; body: string; doc: string | null; isNew: boolean }
 export type SearchFilter = { t: "folder"; id: number } | { t: "color"; id: number } | { t: "labels" };
 
+/** Which Drive row is at work, or waiting for the browser. */
+export type DriveBusy = { row: "all" | "locked"; browser: boolean } | null;
 export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
 
 interface State {
@@ -24,6 +26,9 @@ interface State {
   vault: VaultStatus;
   account: Account;
   sync: SyncStatus;
+  /** Read when Settings opens and after each backup; null until then. */
+  drive: DriveStatus | null;
+  driveBusy: DriveBusy;
   draft: Note | null;
   settings: Settings;
   lang: Lang;
@@ -48,7 +53,7 @@ const derived = (settings: Settings) => ({
 
 export const useStore = create<State>(() => ({
   ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false },
-  account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
+  account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", drive: null, driveBusy: null, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
   view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null,
 }));
 const get = useStore.getState;
@@ -198,6 +203,7 @@ export async function start() {
     await refresh();
     await openFirst();
     void onOpened();
+    scheduleAutoBackup();
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -372,12 +378,17 @@ async function attempt(delays: number[], visible: boolean) {
     if (!canSync(get())) { outcome = "stopped"; break; }
     outcome = await api.sync().catch(() => "failed" as const);
   }
-  await refresh().catch(console.error);
-  await followOpenNote();
+  await takeChanges();
   if (outcome === "done") {
     show("synced");
     if (visible) shown = window.setTimeout(() => set({ sync: "idle" }), SYNCED_SHOWN_MS);
   } else show(outcome === "retry" || outcome === "failed" ? "failed" : "idle");
+}
+
+/** Shows what sync or a restore brought in. */
+export async function takeChanges() {
+  await refresh().catch(console.error);
+  await followOpenNote();
 }
 
 /** Shows the open note's new text when another device changed it. Something typed meanwhile stays, and `save` keeps both. */
@@ -417,17 +428,17 @@ export function onFocus() {
 }
 export const onBlur = () => sync({ retries: false, visible: false });
 
-const page = () => ({ title: "Notenest", done: t("browser_done"), cancelled: t("browser_cancelled") });
+export const browserPage = () => ({ title: "Notenest", done: t("browser_done"), cancelled: t("browser_cancelled") });
 
 /** Both go through Google in the browser. Returns what went wrong, or null. */
 export async function signIn(): Promise<SignInResult | null> {
-  const result = await api.signIn(page()).catch(() => "serverFailed" as const);
+  const result = await api.signIn(browserPage()).catch(() => "serverFailed" as const);
   await refreshAccount();
   if (result === "ok") void sync();
   return result === "ok" || result === "cancelled" ? null : result;
 }
 export async function requestSync(): Promise<SignInResult | null> {
-  const result = await api.requestSync(page()).catch(() => "serverFailed" as const);
+  const result = await api.requestSync(browserPage()).catch(() => "serverFailed" as const);
   await refreshAccount();
   if (result === "ok") void sync();
   return result === "ok" || result === "cancelled" ? null : result;
@@ -440,7 +451,8 @@ async function leavePriority() {
 
 export async function signOut() {
   await enqueue(api.signOut).catch(console.error);
-  set({ sync: "idle" });
+  set({ sync: "idle", driveBusy: null });
+  await refreshDrive();
   await refreshAccount();
   await leavePriority();
 }
@@ -448,6 +460,7 @@ export async function signOut() {
 export async function deleteAccount(): Promise<boolean> {
   const gone = await api.deleteAccount().catch(() => false);
   set({ sync: "idle" });
+  await refreshDrive();
   await refreshAccount();
   return gone;
 }
@@ -457,6 +470,36 @@ export async function setSyncOn(on: boolean) {
   await setSetting("syncOn", on);
   if (on) return sync();
   set({ sync: "idle" });
+}
+
+/* ---------- automatic backup ---------- */
+
+export async function refreshDrive() {
+  await enqueue(api.driveStatus).then((drive) => set({ drive }), console.error);
+}
+
+const AUTO_BACKUP_DAYS = { OFF: 0, DAILY: 1, EVERY_3_DAYS: 3, WEEKLY: 7 };
+const AUTO_CHECK_MS = 10 * 60_000;
+const DAY_MS = 86_400_000;
+
+/** Runs while the app is open, once the last backup is old enough. One that needs the person waits for Settings. */
+async function autoBackup() {
+  const { account, settings, driveBusy } = get();
+  const days = AUTO_BACKUP_DAYS[settings.autoBackup];
+  if (!days || !account.signedIn || !account.email || driveBusy) return;
+  await refreshDrive();
+  const { drive } = get();
+  if (!drive || drive.autoPaused || (drive.lastBackupAt !== null && Date.now() - drive.lastBackupAt < days * DAY_MS)) return;
+  if (!(await flush())) return;
+  const result = await api.driveAuto().catch(() => "retry" as const);
+  await refreshDrive();
+  if (result === "done") await takeChanges();
+}
+
+/** The first check waits a little, so starting the app stays quick. */
+export function scheduleAutoBackup() {
+  setTimeout(() => void autoBackup(), 60_000);
+  setInterval(() => void autoBackup(), AUTO_CHECK_MS);
 }
 
 /* ---------- locked notes ---------- */

@@ -41,7 +41,8 @@ fn normalize(input: &str) -> Option<String> {
     (code.len() == LENGTH && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(code)
 }
 
-pub fn is_recovery_key(input: &str) -> bool {
+#[cfg(test)]
+fn is_recovery_key(input: &str) -> bool {
     normalize(input).is_some()
 }
 
@@ -99,6 +100,11 @@ impl KeyFile {
         let Some(code) = normalize(code) else { return Ok(None) };
         Ok(aes_open_with(&stretch(&code, &self.salt, self.iterations), &self.sealed, self.public_key.as_bytes()).ok())
     }
+}
+
+/// Whether `code` is the recovery key of this key file. Asked before the PIN, so a typing mistake costs nothing.
+pub fn opens_key_file(file: &str, code: &str) -> Result<bool> {
+    Ok(KeyFile::parse(file)?.open(code)?.is_some())
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 mod account;
 mod commands;
+mod drive;
 mod security;
 
 use std::path::PathBuf;
@@ -38,6 +39,7 @@ pub fn run() {
             let store = open_store(app);
             app.manage(Notes(Mutex::new(store)));
             app.manage(account::Online::new());
+            app.manage(drive::Backups::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -83,6 +85,15 @@ pub fn run() {
             account::delete_account,
             account::stop_sync,
             account::sync,
+            drive::drive_access,
+            drive::drive_status,
+            drive::drive_task,
+            drive::drive_hold_keys,
+            drive::drive_check_code,
+            drive::drive_adopt,
+            drive::drive_auto,
+            drive::copy_secret,
+            drive::clear_clipboard,
             commands::open_link,
         ])
         .run(tauri::generate_context!())

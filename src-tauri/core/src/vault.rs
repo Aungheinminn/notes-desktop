@@ -63,6 +63,13 @@ pub(crate) struct Keys {
 #[derive(Clone)]
 pub struct VaultKeys(Keys);
 
+impl VaultKeys {
+    /// Whether Windows Hello opened them, so a key reset needn't ask it again.
+    pub fn has_device(&self) -> bool {
+        self.0.device.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AdoptResult {
