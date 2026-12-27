@@ -188,6 +188,7 @@ async function restoreElsewhere() {
     await page.keyboard.type(recoveryKey.slice(0, -1) + (recoveryKey.endsWith("0") ? "1" : "0"));
     await page.keyboard.press("Enter");
     await dialog.getByText("doesn’t match").waitFor();
+    assert.equal(await dialog.locator(".err").evaluate((e) => getComputedStyle(e).color), "rgb(196, 43, 46)");
     await shot(page, "recovery-key-wrong");
     await dialog.getByRole("textbox").fill(recoveryKey.toLowerCase().replaceAll("-", " "));
     await page.keyboard.press("Enter");

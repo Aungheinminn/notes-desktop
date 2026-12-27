@@ -327,7 +327,7 @@ dialog::backdrop { background: none; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--div); border-top-color: var(--accent); animation: sp .9s linear infinite; flex: none; }
 @keyframes sp { to { transform: rotate(360deg); } }
 .key { font: 600 18px/28px var(--f-mono); user-select: all; padding: 12px; border-radius: 6px; background: var(--hover); text-align: center; overflow-wrap: anywhere; }
-.dc input.mono { font-family: var(--f-mono); font-size: 14px; }
+.dc input.mono { font-family: var(--f-mono); font-size: 14px; } .dc input[type="text"].bad { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } .dc .err { color: var(--red); font-size: 12px; margin-top: 8px; } .dc .err:empty { display: none; }
 .av { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 17px; font-weight: 600; flex: none; }
 .gm { width: 28px; height: 28px; border-radius: 50%; background: #FFFFFF; color: #4285F4; font-weight: 700; display: grid; place-items: center; box-shadow: inset 0 0 0 1px #DADCE0; flex: none; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
