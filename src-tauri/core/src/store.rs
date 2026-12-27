@@ -78,8 +78,11 @@ CREATE TABLE sync_meta (
 CREATE TABLE account (id INTEGER PRIMARY KEY CHECK (id = 0), sealed TEXT NOT NULL);
 ";
 
+/// What Google Drive had last, for this account; see `drive.rs`.
+const SCHEMA_4: &str = "CREATE TABLE drive (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
 /// Each brings the database one version on. Only ever add to the end.
-const MIGRATIONS: [&str; 3] = [SCHEMA_1, SCHEMA_2, SCHEMA_3];
+const MIGRATIONS: [&str; 4] = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -93,6 +96,12 @@ pub enum Error {
     Crypto(&'static str),
     #[error("locked notes are closed")]
     VaultClosed,
+    /// Not a backup this version can read.
+    #[error("backup: {0}")]
+    Backup(String),
+    /// The key file in Google Drive was changed or damaged.
+    #[error("key file: {0}")]
+    KeyFile(&'static str),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

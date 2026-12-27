@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, Row};
+use serde::{Deserialize, Serialize};
 
 use crate::store::{new_uid, Result, DEFAULT_FOLDER_ID};
 
@@ -40,7 +41,10 @@ pub(crate) struct IncomingName {
     pub changed_at: Option<i64>,
 }
 
-/// `folder` and `labels` are uids.
+/// A note as stored, so a locked one stays sealed. `folder` and `labels` are uids. This is also how a note is written
+/// in a backup file, which the Android app reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct IncomingNote {
     pub uid: String,
     pub folder: String,
@@ -55,7 +59,24 @@ pub(crate) struct IncomingNote {
     pub deleted_at: Option<i64>,
     pub labels: Vec<String>,
     /// None from an app version that didn't know priority notes, which keeps the mark here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RestoreMode {
+    /// Keeps the notes here and adds or updates from the backup, newest change winning.
+    Merge,
+    /// Makes this PC match the backup exactly.
+    Replace,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct RestoreSummary {
+    pub added: usize,
+    pub updated: usize,
+    pub conflicts: usize,
 }
 
 fn note_row(r: &Row) -> rusqlite::Result<NoteRow> {
@@ -137,7 +158,7 @@ pub(crate) fn keep_copy(db: &Connection, id: i64) -> Result<()> {
 
 /// Uids to the ids here. Matched by uid, then by name; one matched by name takes the incoming uid, so later merges
 /// match it. `keep` are uids the server already knows, which a name match must never rename.
-fn match_named(db: &Connection, kind: Named, incoming: &[IncomingName], keep: &HashSet<String>) -> Result<HashMap<String, i64>> {
+fn match_named(db: &Connection, kind: Named, incoming: &[IncomingName], rename: bool, keep: &HashSet<String>) -> Result<HashMap<String, i64>> {
     let table = kind.table();
     let local = named_rows(db, kind)?;
     let arriving: HashSet<&str> = incoming.iter().map(|i| i.uid.as_str()).collect();
@@ -156,6 +177,8 @@ fn match_named(db: &Connection, kind: Named, incoming: &[IncomingName], keep: &H
         }
         if let Some(at) = item.changed_at.filter(|at| *at > found.changed_at) {
             db.execute(&format!("UPDATE {table} SET name = ?2, changedAt = ?3 WHERE id = ?1"), params![found.id, item.name, at])?;
+        } else if rename && found.name != item.name {
+            db.execute(&format!("UPDATE {table} SET name = ?2 WHERE id = ?1"), params![found.id, item.name])?;
         }
         ids.insert(item.uid.clone(), found.id);
     }
@@ -164,10 +187,23 @@ fn match_named(db: &Connection, kind: Named, incoming: &[IncomingName], keep: &H
 
 /// Notes are matched by uid, and the copy changed last wins whole. If both were changed since `last_sync_at` and their
 /// text differs, the losing text is kept as a separate note, so neither edit is lost. Notes that arrive already in
-/// Recently Deleted and were never here are skipped.
-pub(crate) fn merge(db: &Connection, folders: &[IncomingName], labels: &[IncomingName], notes: Vec<IncomingNote>, last_sync_at: i64, keep: &HashSet<String>) -> Result<()> {
-    let folder_ids = match_named(db, Named::Folders, folders, keep)?;
-    let label_ids = match_named(db, Named::Labels, labels, keep)?;
+/// Recently Deleted and were never here are skipped when merging. Replacing first empties what is here.
+pub(crate) fn restore(
+    db: &Connection,
+    mode: RestoreMode,
+    folders: &[IncomingName],
+    labels: &[IncomingName],
+    notes: Vec<IncomingNote>,
+    last_sync_at: i64,
+    keep: &HashSet<String>,
+) -> Result<RestoreSummary> {
+    let replace = mode == RestoreMode::Replace;
+    if replace {
+        db.execute_batch(&format!("DELETE FROM notes; DELETE FROM labels; DELETE FROM folders WHERE id != {DEFAULT_FOLDER_ID};"))?;
+    }
+    let mut summary = RestoreSummary::default();
+    let folder_ids = match_named(db, Named::Folders, folders, replace, keep)?;
+    let label_ids = match_named(db, Named::Labels, labels, false, keep)?;
     let local: HashMap<String, NoteRow> = note_rows(db)?.into_iter().map(|n| (n.uid.clone(), n)).collect();
     let local_labels = labels_of(db)?;
     for theirs in notes {
@@ -189,8 +225,9 @@ pub(crate) fn merge(db: &Connection, folders: &[IncomingName], labels: &[Incomin
             uid: theirs.uid,
         };
         let Some(mine) = mine else {
-            if note.deleted_at.is_none() {
+            if replace || note.deleted_at.is_none() {
                 insert(db, &note, &theirs_labels)?;
+                summary.added += 1;
             }
             continue;
         };
@@ -204,6 +241,7 @@ pub(crate) fn merge(db: &Connection, folders: &[IncomingName], labels: &[Incomin
             && note.deleted_at.is_none()
             && (&mine.body, &mine.doc) != (&note.body, &note.doc);
         if both_edited {
+            summary.conflicts += 1;
             if theirs_newer {
                 keep_copy(db, mine.id)?;
             } else {
@@ -220,7 +258,8 @@ pub(crate) fn merge(db: &Connection, folders: &[IncomingName], labels: &[Incomin
                 db.execute("DELETE FROM note_labels WHERE noteId = ?1", [mine.id])?;
             }
             put_labels(db, mine.id, &theirs_labels)?;
+            summary.updated += 1;
         }
     }
-    Ok(())
+    Ok(summary)
 }

@@ -11,10 +11,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::account::{HttpError, Server};
-use crate::merge::{labels_of, merge, named_rows, note_rows, IncomingName, IncomingNote, Named};
+use crate::merge::{labels_of, named_rows, note_rows, restore, IncomingName, IncomingNote, Named, RestoreMode};
 use crate::store::{Error, Result, Store, DEFAULT_FOLDER_ID, SYNCED_CHANGED_AT, SYNCED_SETTINGS};
 
-const DEFAULT_FOLDER_UID: &str = "default";
+pub(crate) const DEFAULT_FOLDER_UID: &str = "default";
 const FOLDER: &str = "folder";
 const LABEL: &str = "label";
 const NOTE: &str = "note";
@@ -446,7 +446,7 @@ impl Store {
             .chain(local_labels.iter().filter(|l| used_labels.contains(l.uid.as_str()) && !remote_labels.contains(l.uid.as_str())).map(staying))
             .collect();
         let keep: HashSet<String> = sent[FOLDER].keys().chain(sent[LABEL].keys()).cloned().chain([default_folder_uid()]).collect();
-        merge(&tx, &merge_folders, &merge_labels, incoming, last_sync_at, &keep)?;
+        restore(&tx, RestoreMode::Merge, &merge_folders, &merge_labels, incoming, last_sync_at, &keep)?;
 
         // An app version from before priority notes stores a note without its mark, which the server still has. The
         // merge skips the note, since nothing else about it differs.
@@ -798,7 +798,7 @@ pub(crate) mod tests {
         pub(crate) fn add(&self, body: &str) -> i64 {
             self.add_in(body, 1)
         }
-        fn add_in(&self, body: &str, folder_id: i64) -> i64 {
+        pub(crate) fn add_in(&self, body: &str, folder_id: i64) -> i64 {
             self.with(|s| s.create_note(&NewNote { folder_id, body: body.into(), ..Default::default() })).unwrap().id
         }
         fn edit(&self, id: i64, body: &str) {

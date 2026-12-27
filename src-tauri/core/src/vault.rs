@@ -7,7 +7,7 @@
 //!
 //! Only titles and text are sealed. Folder, color, pin, labels and dates stay readable, which lists need.
 
-use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -16,11 +16,13 @@ use rand::Rng;
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey};
 use rsa::{Oaep, PrivateKey, PublicKey};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha1::Sha1;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::merge::note_rows;
+use crate::recovery::{self, KeyFile};
 use crate::store::{Error, Result, Store};
 
 const PIN_LENGTH: usize = 4;
@@ -39,7 +41,7 @@ const PIN_MAC_KEY: &str = "pin_mac_key";
 const DEVICE_WRAP: &str = "device_wrap";
 const DEVICE_CHALLENGE: &str = "device_challenge";
 
-type Key = Zeroizing<[u8; 32]>;
+pub(crate) type Key = Zeroizing<[u8; 32]>;
 
 /// Encryption that only this Windows account can undo.
 pub trait Protect: Send {
@@ -47,9 +49,26 @@ pub trait Protect: Send {
     fn unprotect(&self, sealed: &[u8]) -> Option<Vec<u8>>;
 }
 
+#[derive(Clone)]
 pub(crate) struct Keys {
     unlock: Key,
     private: PrivateKey,
+    /// Kept only while open, so a key reset can store a new unlock key under it.
+    pin: Option<Zeroizing<String>>,
+    /// Windows Hello's secret, when that is what opened it, for the same reason.
+    device: Option<Key>,
+}
+
+/// The keys of an open vault, for work that carries on after the PIN screen has closed it again.
+#[derive(Clone)]
+pub struct VaultKeys(Keys);
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AdoptResult {
+    Done,
+    WrongKey,
+    VaultClosed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -81,31 +100,40 @@ fn padding() -> Oaep<Sha256, Sha1> {
     Oaep::<Sha256, Sha1>::new_with_mgf_hash()
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     rand::rng().fill_bytes(&mut bytes);
     bytes
 }
 
-fn encode(bytes: &[u8]) -> String {
+pub(crate) fn encode(bytes: &[u8]) -> String {
     STANDARD.encode(bytes)
 }
 
-fn decode(text: &str) -> Result<Vec<u8>> {
+pub(crate) fn decode(text: &str) -> Result<Vec<u8>> {
     STANDARD.decode(text).map_err(|_| Error::Crypto("stored value is damaged"))
 }
 
 fn aes_seal(key: &[u8; 32], plain: &[u8]) -> Result<Vec<u8>> {
+    aes_seal_with(key, plain, b"")
+}
+
+/// `aad` isn't hidden, but the sealed bytes only open again alongside that exact `aad`.
+pub(crate) fn aes_seal_with(key: &[u8; 32], msg: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let iv = random::<IV_BYTES>();
     let cipher = Aes256Gcm::new(key.into());
-    let sealed = cipher.encrypt(&iv.into(), plain).map_err(|_| Error::Crypto("couldn't encrypt"))?;
+    let sealed = cipher.encrypt(&iv.into(), Payload { msg, aad }).map_err(|_| Error::Crypto("couldn't encrypt"))?;
     Ok([&iv[..], &sealed].concat())
 }
 
 fn aes_open(key: &[u8; 32], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    aes_open_with(key, sealed, b"")
+}
+
+pub(crate) fn aes_open_with(key: &[u8; 32], sealed: &[u8], aad: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let failed = Error::Crypto("couldn't decrypt");
-    let Some((iv, text)) = sealed.split_first_chunk::<IV_BYTES>() else { return Err(failed) };
-    Aes256Gcm::new(key.into()).decrypt(&(*iv).into(), text).map(Zeroizing::new).map_err(|_| failed)
+    let Some((iv, msg)) = sealed.split_first_chunk::<IV_BYTES>() else { return Err(failed) };
+    Aes256Gcm::new(key.into()).decrypt(&(*iv).into(), Payload { msg, aad }).map(Zeroizing::new).map_err(|_| failed)
 }
 
 fn key_from(bytes: &[u8]) -> Result<Key> {
@@ -131,6 +159,25 @@ fn open_with(private: &PrivateKey, body: &str, doc: Option<&str>) -> Result<(Str
     let body = text_from(&aes_open(&note_key, &decode(text)?)?)?;
     let doc = doc.map(|d| text_from(&aes_open(&note_key, &decode(d)?)?)).transpose()?;
     Ok((body, doc))
+}
+
+/// Names a key pair, so a backup can tell whether this vault is the one that sealed its notes.
+pub(crate) fn key_id_of(public_key: &str) -> Result<String> {
+    Ok(Sha256::digest(decode(public_key)?).iter().take(16).map(|b| format!("{b:02x}")).collect())
+}
+
+fn public_text(private: &PrivateKey) -> Result<String> {
+    let der = private.to_public_key().to_public_key_der().map_err(|_| Error::Crypto("couldn't store the public key"))?;
+    Ok(encode(der.as_bytes()))
+}
+
+fn private_bytes(private: &PrivateKey) -> Result<Zeroizing<Vec<u8>>> {
+    let der = private.to_pkcs8_der().map_err(|_| Error::Crypto("couldn't store the private key"))?;
+    Ok(Zeroizing::new(der.as_bytes().to_vec()))
+}
+
+fn new_pair() -> Result<PrivateKey> {
+    PrivateKey::new(&mut rand::rng(), RSA_BITS).map_err(|_| Error::Crypto("couldn't make a key pair"))
 }
 
 fn get(db: &Connection, key: &str) -> Result<Option<String>> {
@@ -197,28 +244,25 @@ impl Store {
             return Ok(if left == 1 { PinCheck::OutOfTries } else { PinCheck::Wrong { tries_left: left - 1 } });
         };
         put(&self.db, PIN_FAILED, "0")?;
-        self.open_vault(key_from(&unlock)?)?;
+        self.open_vault(key_from(&unlock)?, Some(pin), None)?;
         Ok(PinCheck::Right)
     }
 
-    fn open_vault(&mut self, unlock: Key) -> Result<()> {
+    fn open_vault(&mut self, unlock: Key, pin: Option<&str>, device: Option<&[u8; 32]>) -> Result<()> {
         let sealed = bytes(&self.db, PRIVATE)?.ok_or(Error::Crypto("there is no key yet"))?;
         let private = PrivateKey::from_pkcs8_der(&aes_open(&unlock, &sealed)?).map_err(|_| Error::Crypto("the private key is damaged"))?;
-        self.keys = Some(Keys { unlock, private });
+        self.keys = Some(Keys { unlock, private, pin: pin.map(|p| Zeroizing::new(p.into())), device: device.map(|d| Zeroizing::new(*d)) });
         Ok(())
     }
 
     fn create_vault(&mut self) -> Result<()> {
-        let failed = |_| Error::Crypto("couldn't make a key pair");
-        let private = PrivateKey::new(&mut rand::rng(), RSA_BITS).map_err(failed)?;
-        let public = private.to_public_key().to_public_key_der().map_err(|_| Error::Crypto("couldn't store the public key"))?;
-        let der = private.to_pkcs8_der().map_err(|_| Error::Crypto("couldn't store the private key"))?;
+        let private = new_pair()?;
         let unlock: Key = Zeroizing::new(random());
         let tx = self.db.transaction()?;
-        put(&tx, PUBLIC, &encode(public.as_bytes()))?;
-        put(&tx, PRIVATE, &encode(&aes_seal(&unlock, der.as_bytes())?))?;
+        put(&tx, PUBLIC, &public_text(&private)?)?;
+        put(&tx, PRIVATE, &encode(&aes_seal(&unlock, &private_bytes(&private)?)?))?;
         tx.commit()?;
-        self.keys = Some(Keys { unlock, private });
+        self.keys = Some(Keys { unlock, private, pin: None, device: None });
         Ok(())
     }
 
@@ -238,7 +282,11 @@ impl Store {
         put(&tx, PIN_SALT, &encode(&salt))?;
         put(&tx, PIN_WRAP, &encode(&wrap))?;
         put(&tx, PIN_FAILED, "0")?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        if let Some(keys) = &mut self.keys {
+            keys.pin = Some(Zeroizing::new(pin.into()));
+        }
+        Ok(())
     }
 
     /// Drops only the PIN; locked notes stay sealed and Windows Hello opens them. Refused (false) without a Windows
@@ -248,6 +296,9 @@ impl Store {
             return Ok(false);
         }
         self.db.execute("DELETE FROM vault WHERE key IN (?1, ?2, ?3)", [PIN_SALT, PIN_WRAP, PIN_FAILED])?;
+        if let Some(keys) = &mut self.keys {
+            keys.pin = None;
+        }
         Ok(true)
     }
 
@@ -270,7 +321,7 @@ impl Store {
     pub fn unlock_with_device(&mut self, secret: &[u8; 32]) -> Result<bool> {
         let Some(wrap) = bytes(&self.db, DEVICE_WRAP)? else { return Ok(false) };
         let Ok(unlock) = aes_open(secret, &wrap) else { return Ok(false) };
-        self.open_vault(key_from(&unlock)?)?;
+        self.open_vault(key_from(&unlock)?, None, Some(secret))?;
         Ok(true)
     }
 
@@ -288,6 +339,137 @@ impl Store {
     pub(crate) fn unseal(&self, body: &str, doc: Option<&str>) -> Result<(String, Option<String>)> {
         open_with(&self.keys.as_ref().ok_or(Error::VaultClosed)?.private, body, doc)
     }
+
+    pub(crate) fn key_id(&self) -> Result<Option<String>> {
+        get(&self.db, PUBLIC)?.map(|public| key_id_of(&public)).transpose()
+    }
+
+    /// None while the vault is closed.
+    pub fn vault_keys(&self) -> Option<VaultKeys> {
+        self.keys.clone().map(VaultKeys)
+    }
+
+    /// The key file for Google Drive: the key pair, with the private half locked by `code`.
+    pub(crate) fn export_key(&self, keys: &VaultKeys, code: &str) -> Result<String> {
+        recovery::create_key_file(&public_text(&keys.0.private)?, &private_bytes(&keys.0.private)?, code)
+    }
+
+    /// Moves this PC onto the key pair in `file`, made on another device. Notes locked here are wrapped for it in the
+    /// same step, so stopping part way can't leave any behind. `keys` are needed when there is a vault, and `pin` when
+    /// there is none: without one of them nothing could open it later.
+    pub(crate) fn adopt_key(&mut self, file: &str, code: &str, keys: Option<&VaultKeys>, pin: Option<&str>) -> Result<AdoptResult> {
+        let exists = self.vault_exists()?;
+        if exists && keys.is_none() {
+            return Ok(AdoptResult::VaultClosed);
+        }
+        let file = KeyFile::parse(file)?;
+        let Some(der) = file.open(code)? else { return Ok(AdoptResult::WrongKey) };
+        let private = PrivateKey::from_pkcs8_der(&der).map_err(|_| Error::KeyFile("its private key is damaged"))?;
+        // A public key swapped in by someone else would seal this PC's future notes for them instead.
+        if public_text(&private)? != file.public_key {
+            return Err(Error::KeyFile("its public and private keys don't match"));
+        }
+        let unlock: Key = keys.map_or_else(|| Zeroizing::new(random()), |k| k.0.unlock.clone());
+        let new_pin = match pin {
+            Some(pin) if !exists => {
+                let salt = random::<16>();
+                Some((salt, aes_seal(&self.pin_key(&salt, pin)?, &unlock[..])?))
+            }
+            _ if !exists => return Err(Error::Crypto("a PIN is needed to keep the new key")),
+            _ => None,
+        };
+
+        let public = private.to_public_key();
+        let notes = note_rows(&self.db)?;
+        let tx = self.db.transaction()?;
+        for note in notes.iter().filter(|n| n.locked) {
+            if let Some(body) = rewrap(&note.body, &private, &public, keys.map(|k| &k.0.private))? {
+                tx.execute("UPDATE notes SET body = ?2 WHERE id = ?1", params![note.id, body])?;
+            }
+        }
+        put(&tx, PUBLIC, &file.public_key)?;
+        put(&tx, PRIVATE, &encode(&aes_seal(&unlock, &der)?))?;
+        if let Some((salt, wrap)) = new_pin {
+            put(&tx, PIN_SALT, &encode(&salt))?;
+            put(&tx, PIN_WRAP, &encode(&wrap))?;
+            put(&tx, PIN_FAILED, "0")?;
+        }
+        tx.commit()?;
+        if !exists || self.keys.is_some() {
+            self.open_vault(unlock, pin, None)?;
+        }
+        Ok(AdoptResult::Done)
+    }
+
+    /// Everything new, for when the recovery key may be known to someone else: a key pair, an unlock key under the
+    /// same PIN and Windows Hello, and a fresh key for every locked note, so one someone got from the old pair opens
+    /// nothing from now on. Returns the new key file, locked by `code`. `device` is Windows Hello's secret; without
+    /// it a copy for Windows Hello can't be kept.
+    pub(crate) fn rotate_keys(&mut self, keys: &VaultKeys, device: Option<&[u8; 32]>, code: &str, save: impl FnOnce(&Connection, &str) -> Result<()>) -> Result<()> {
+        let old = &keys.0;
+        let has_pin = get(&self.db, PIN_WRAP)?.is_some();
+        let device = device.or(old.device.as_deref());
+        if has_pin && old.pin.is_none() {
+            return Err(Error::Crypto("the PIN is needed to keep it working after a key reset"));
+        }
+        if !has_pin && device.is_none() {
+            return Err(Error::Crypto("nothing would open the notes after a key reset"));
+        }
+        let private = new_pair()?;
+        let public = private.to_public_key();
+        let public_key = public_text(&private)?;
+        let der = private_bytes(&private)?;
+        let file = recovery::create_key_file(&public_key, &der, code)?;
+        let unlock: Key = Zeroizing::new(random());
+        let salt = random::<16>();
+        let pin_wrap = match (&old.pin, has_pin) {
+            (Some(pin), true) => Some(aes_seal(&self.pin_key(&salt, pin)?, &unlock[..])?),
+            _ => None,
+        };
+        let now = self.now();
+        let notes = note_rows(&self.db)?;
+
+        let tx = self.db.transaction()?;
+        for note in notes.iter().filter(|n| n.locked && is_sealed(&n.body)) {
+            // One that this vault never opened stays as it is.
+            let Ok((body, doc)) = open_with(&old.private, &note.body, note.doc.as_deref()) else { continue };
+            let (body, doc) = seal_for(&public, &body, doc.as_deref())?;
+            // Moves on so other devices take this copy; the time lists sort by stays.
+            tx.execute("UPDATE notes SET body = ?2, doc = ?3, changedAt = ?4 WHERE id = ?1", params![note.id, body, doc, now.max(note.changed_at + 1)])?;
+        }
+        put(&tx, PUBLIC, &public_key)?;
+        put(&tx, PRIVATE, &encode(&aes_seal(&unlock, &der)?))?;
+        if let Some(wrap) = pin_wrap {
+            put(&tx, PIN_SALT, &encode(&salt))?;
+            put(&tx, PIN_WRAP, &encode(&wrap))?;
+            put(&tx, PIN_FAILED, "0")?;
+        }
+        match device {
+            Some(secret) => put(&tx, DEVICE_WRAP, &encode(&aes_seal(secret, &unlock[..])?))?,
+            None => {
+                tx.execute("DELETE FROM vault WHERE key = ?1", [DEVICE_WRAP])?;
+            }
+        }
+        save(&tx, &file)?;
+        tx.commit()?;
+        if self.keys.is_some() {
+            self.keys = Some(Keys { unlock, private, pin: old.pin.clone(), device: device.map(|d| Zeroizing::new(*d)) });
+        }
+        Ok(())
+    }
+}
+
+/// A note sealed for a new pair, or None when it needs nothing: not sealed, already for that pair, or opened by
+/// neither. Only the note's own key is wrapped again; its text stays as it was.
+fn rewrap(body: &str, new: &PrivateKey, new_public: &PublicKey, old: Option<&PrivateKey>) -> Result<Option<String>> {
+    let Some((wrapped, text)) = body.strip_prefix(SEALED_PREFIX).and_then(|b| b.split_once('.')) else { return Ok(None) };
+    let wrapped = decode(wrapped)?;
+    if new.decrypt(padding(), &wrapped).is_ok() {
+        return Ok(None);
+    }
+    let Some(note_key) = old.and_then(|old| old.decrypt(padding(), &wrapped).ok()).map(Zeroizing::new) else { return Ok(None) };
+    let wrapped = new_public.encrypt(&mut rand::rng(), padding(), &note_key).map_err(|_| Error::Crypto("couldn't wrap a note's key"))?;
+    Ok(Some(format!("{SEALED_PREFIX}{}.{text}", encode(&wrapped))))
 }
 
 #[cfg(test)]
@@ -436,5 +618,13 @@ pub(crate) mod tests {
         let (body, doc) = seal_for(&public, text, Some("{\"v\":1}")).unwrap();
         std::fs::write(dir.join("windows.body"), body).unwrap();
         std::fs::write(dir.join("windows.doc"), doc.unwrap()).unwrap();
+
+        // Android's key file opens here with its recovery key, and one made here opens there.
+        let code = "7KQM-2XWP-H9TR-4DVN-C8FJ-6YMB";
+        let file = KeyFile::parse(&read("android.key.json")).unwrap();
+        assert_eq!(&*file.open(code).unwrap().unwrap(), &decode(&read("private")).unwrap());
+        assert!(file.open("7KQM-2XWP-H9TR-4DVN-C8FJ-6YMC").unwrap().is_none());
+        let made = recovery::create_key_file(&read("public"), &decode(&read("private")).unwrap(), code).unwrap();
+        std::fs::write(dir.join("windows.key.json"), made).unwrap();
     }
 }

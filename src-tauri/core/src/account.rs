@@ -116,12 +116,15 @@ pub struct Account {
     pub profile: Profile,
     /// None when the server doesn't have this account.
     session: Option<Session>,
+    /// Google's standing permission for Drive, from when the person agreed to it on this PC.
+    #[serde(default)]
+    drive_token: Option<String>,
 }
 
 impl Account {
     fn new(profile: &Profile, session: Option<AuthSession>) -> Account {
         let session = session.map(|s| Session { token: s.token, expires_at: s.expires_at, user_id: s.user_id, access: s.access });
-        Account { profile: profile.clone(), session }
+        Account { profile: profile.clone(), session, drive_token: None }
     }
     pub fn access(&self) -> SyncAccess {
         self.session.as_ref().map_or(SyncAccess::None, |s| s.access)
@@ -153,10 +156,23 @@ impl Store {
         Ok(())
     }
 
-    /// Sync state stays, under the account it belongs to, so signing back in carries on.
+    /// Sync state stays, under the account it belongs to, so signing back in carries on. What is known about Drive
+    /// goes, as it only means something for this account. Google's permission isn't revoked: that would take it from
+    /// the person's phones too.
     pub fn sign_out(&mut self) -> Result<()> {
         self.db.execute("DELETE FROM account", [])?;
-        Ok(())
+        self.forget_drive()
+    }
+
+    pub fn drive_token(&mut self) -> Result<Option<String>> {
+        Ok(self.account()?.and_then(|a| a.drive_token))
+    }
+
+    /// Kept only for the account it was given for; false when that one isn't signed in any more.
+    pub fn set_drive_token(&mut self, email: Option<&str>, token: Option<String>) -> Result<bool> {
+        let Some(account) = self.account()?.filter(|a| a.profile.email.as_deref() == email) else { return Ok(false) };
+        self.put_account(&Account { drive_token: token, ..account })?;
+        Ok(true)
     }
 
     fn sign_out_session(&mut self, token: &str) -> Result<()> {
@@ -199,7 +215,7 @@ pub fn request_sync(db: &impl Db, server: &impl Server, id_token: &str, profile:
         if s.account()?.as_ref() != Some(&before) {
             return Ok(false);
         }
-        s.put_account(&Account::new(profile, Some(session)))?;
+        s.put_account(&Account { drive_token: before.drive_token.clone(), ..Account::new(profile, Some(session)) })?;
         Ok(true)
     })?;
     if kept { Ok(SyncRequestResult::Sent) } else { Err(SyncError::Stopped) }
