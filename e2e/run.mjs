@@ -13,6 +13,7 @@ assert(exe, "NOTENEST_EXE must point at the installed app");
 const out = join(import.meta.dirname, "out");
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "notenest-"));
+/** Opened by the policy that windows.yml sets. */
 const PORT = 9333;
 const DAY = 86_400_000;
 
@@ -34,7 +35,7 @@ function diagnose(app, stderr) {
 
 async function launch() {
   const app = spawn(exe, [], {
-    env: { ...process.env, NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    env: { ...process.env, NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
   });
   let stderr = "";
   app.stderr.on("data", (d) => { stderr += d; });

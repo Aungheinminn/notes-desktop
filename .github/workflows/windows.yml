@@ -61,6 +61,15 @@ jobs:
         shell: pwsh
         continue-on-error: true
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      # Tauri passes browser arguments of its own, which makes WebView2 ignore the environment variable for them.
+      - name: Let the test reach the app's window
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+            New-Item $key -Force | Out-Null
+            Set-ItemProperty $key -Name notenest.exe -Value '--remote-debugging-port=9333'
+          }
       - name: Use the installed app
         run: npm run e2e
       - if: ${{ !cancelled() }}
