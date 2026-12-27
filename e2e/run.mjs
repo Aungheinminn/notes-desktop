@@ -1,6 +1,6 @@
 /** Uses the installed app the way a person would, on notes of its own, and takes screenshots along the way. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,15 +16,37 @@ const data = mkdtempSync(join(tmpdir(), "notenest-"));
 const PORT = 9333;
 const DAY = 86_400_000;
 
+/** What the desktop and the app's processes look like, for when its window can't be reached. */
+function diagnose(app, stderr) {
+  const file = join(out, "desktop.png");
+  const { stdout } = spawnSync("pwsh", ["-NoProfile", "-Command", `
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $image.Save('${file}')
+    Get-CimInstance Win32_Process | Where-Object Name -match 'notenest|msedgewebview2' | Format-List Name, ProcessId, CommandLine
+    Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | Format-Table LocalAddress, State, OwningProcess
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'notenest' | Format-List Message
+  `], { encoding: "utf8" });
+  console.error("exit code:", app.exitCode, "\nstderr:", stderr, "\n", stdout);
+}
+
 async function launch() {
   const app = spawn(exe, [], {
     env: { ...process.env, NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
   });
+  let stderr = "";
+  app.stderr.on("data", (d) => { stderr += d; });
+  let refused;
   const exited = new Promise((resolve) => app.once("exit", resolve));
   let browser;
   for (let tries = 0; !browser; tries++) {
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null);
-    assert(browser || (tries < 60 && app.exitCode === null), "the app's window never came up");
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((e) => { refused = e; return null; });
+    if (!browser && (tries >= 60 || app.exitCode !== null)) {
+      diagnose(app, stderr);
+      throw new Error("the app's window never came up", { cause: refused });
+    }
     if (!browser) await wait(500);
   }
   const page = browser.contexts()[0].pages()[0];
