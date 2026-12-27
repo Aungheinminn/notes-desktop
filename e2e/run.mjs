@@ -1,0 +1,247 @@
+/** Uses the installed app the way a person would, on notes of its own, and takes screenshots along the way. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as wait } from "node:timers/promises";
+import { chromium } from "playwright-core";
+
+const exe = process.env.NOTENEST_EXE;
+assert(exe, "NOTENEST_EXE must point at the installed app");
+const out = join(import.meta.dirname, "out");
+mkdirSync(out, { recursive: true });
+const data = mkdtempSync(join(tmpdir(), "notenest-"));
+const PORT = 9333;
+const DAY = 86_400_000;
+
+async function launch() {
+  const app = spawn(exe, [], {
+    env: { ...process.env, NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+  });
+  const exited = new Promise((resolve) => app.once("exit", resolve));
+  let browser;
+  for (let tries = 0; !browser; tries++) {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null);
+    assert(browser || (tries < 60 && app.exitCode === null), "the app's window never came up");
+    if (!browser) await wait(500);
+  }
+  const page = browser.contexts()[0].pages()[0];
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.locator(".side").waitFor();
+  return { app, browser, page, errors, exited };
+}
+
+/** Closes from the title bar, so what was just typed has to be saved on the way out. */
+async function quit({ page, exited, browser, errors }) {
+  await page.getByRole("button", { name: "Close", exact: true }).click().catch(() => {});
+  assert.equal(await Promise.race([exited, wait(15_000, "still running")]), 0, "closing the window quits");
+  await browser.close().catch(() => {});
+  assert.deepEqual(errors, [], "no errors in the window");
+}
+
+const line = (text, rest = {}) => ({ text, ...rest });
+const doc = (...blocks) => JSON.stringify({ v: 1, blocks });
+const circle = (x, y, r) => Array.from({ length: 25 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 12), y + r * Math.sin((i * Math.PI) / 12)]).flat();
+
+function seed() {
+  const db = new DatabaseSync(join(data, "notes.db"));
+  const now = Date.now();
+  const uid = () => crypto.randomUUID().replaceAll("-", "");
+  for (const [id, name] of [[2, "Work"], [3, "Recipes"], [4, "Travel"]]) db.prepare("INSERT INTO folders (id, name, uid) VALUES (?, ?, ?)").run(id, name, uid());
+  for (const [id, name] of [[1, "Ideas"], [2, "Family"]]) db.prepare("INSERT INTO labels (id, name, uid) VALUES (?, ?, ?)").run(id, name, uid());
+  const add = (body, { folder = 1, days = 0, color = 0, pinned = 0, deleted = null, labels = [], rich = null } = {}) => {
+    const at = now - days * DAY;
+    const { lastInsertRowid: id } = db.prepare("INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, color, deletedAt, uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(folder, body, rich, at, at, at, pinned, color, deleted === null ? null : now - deleted * DAY, uid());
+    for (const l of labels) db.prepare("INSERT INTO note_labels (noteId, labelId) VALUES (?, ?)").run(id, l);
+  };
+  add("Weekend trip\nPack\n☑ Tent\n☐ Torch\n☐ Water filter\nCosts\nItem | Cost\nGas | $62\nCampsite | $40\nDrawing\nBook at www.example.com before Friday", {
+    folder: 4, pinned: 1, color: 5, labels: [2],
+    rich: doc(line("Weekend trip"), line("Pack", { style: "heading" }), line("Tent", { check: true }), line("Torch", { check: false }), line("Water filter", { check: false, colors: [[0, 5, 1]] }),
+      line("Costs", { style: "heading" }), { type: "table", rows: [["Item", "Cost"], ["Gas", "$62"], ["Campsite", "$40"]] },
+      { type: "drawing", aspect: 0.45, strokes: [{ tool: "pen", color: "accent", width: 0.01, points: circle(0.3, 0.22, 0.12) }, { tool: "marker", color: "red", width: 0.045, points: [0.5, 0.3, 0.6, 0.12, 0.72, 0.3] }] },
+      line("Book at www.example.com before Friday")),
+  });
+  add("Standup notes\nShip the installer\nAsk about icons", { folder: 2, color: 6, labels: [1] });
+  add("မနက်စာ စာရင်း\nမုန့်ဟင်းခါး\nလက်ဖက်ရည်", { folder: 3, days: 1, color: 3 });
+  add("Mango salad\nGreen mango, lime, fish sauce", { folder: 3, days: 3, color: 4 });
+  add("Gift ideas for Mia\nBooks", { days: 12, color: 8, labels: [1, 2], rich: doc(line("Gift ideas for Mia", { colors: [[0, 10, 4]] }), line("Books")) });
+  add("Old draft", { days: 5, deleted: 4 });
+  db.close();
+}
+
+let step = 0;
+const shot = async (page, name) => {
+  await wait(250);
+  await page.screenshot({ path: join(out, `${String(++step).padStart(2, "0")}-${name}.png`) });
+};
+const check = (name) => console.log("ok  ", name);
+
+let app = await launch();
+try {
+  assert.equal(await app.page.locator(".empty").textContent(), "No Notes");
+  await shot(app.page, "empty");
+  await quit(app);
+  check("a fresh install starts empty and closes");
+
+  seed();
+  app = await launch();
+  let { page } = app;
+  const ed = page.locator(".ed");
+  const card = (name) => page.locator(".card", { hasText: name });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+
+  await ed.getByText("Weekend trip").waitFor();
+  assert.equal(await page.locator(".tbl tr").count(), 3);
+  await shot(page, "home");
+  check("opens the first note with its table and drawing");
+
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Shopping");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Rent 1200+350= ");
+  await page.keyboard.press("Enter");
+  await button("Checklist").click();
+  await page.keyboard.type("Milk");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Eggs");
+  await card("Shopping").waitFor();
+  assert.deepEqual(await ed.locator(".ln").allTextContents(), ["Shopping", "Rent 1200+350=1550", "Milk", "Eggs"]);
+  assert.equal(await ed.locator(".ln.ck").count(), 2);
+  await ed.locator(".ln.ck").first().click({ position: { x: 8, y: 16 } });
+  assert.equal(await ed.locator(".ln.ck.on").count(), 1);
+  check("a new note, a sum and a checklist");
+
+  await page.keyboard.press("Control+z");
+  assert.equal(await ed.locator(".ln.ck.on").count(), 0);
+  await page.keyboard.press("Control+y");
+  assert.equal(await ed.locator(".ln.ck.on").count(), 1);
+  check("undo and redo");
+
+  await button("Format").click();
+  await page.locator(".fp").getByRole("button", { name: "Bold" }).click();
+  await page.locator(".fp").getByRole("button", { name: "Orange" }).click();
+  assert.equal(await ed.locator("strong .tc3, .tc3 strong").count(), 1);
+  await shot(page, "format-panel");
+  await page.keyboard.press("Escape");
+  check("bold and colored text");
+
+  await button("Table").click();
+  await page.keyboard.type("Fruit");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("3");
+  await page.locator(".ctl").getByRole("button", { name: "Row" }).click();
+  await page.keyboard.type("Rice");
+  assert.deepEqual(await page.locator(".tbl textarea").evaluateAll((all) => all.map((x) => x.value)), ["Fruit", "3", "Rice", "", "", ""]);
+  await shot(page, "table");
+  check("a table");
+
+  await page.locator(".rest").click();
+  await button("Drawing").click();
+  const canvas = page.locator(".drw canvas");
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 140, { steps: 8 });
+  await page.mouse.move(box.x + 330, box.y + 50, { steps: 8 });
+  await page.mouse.up();
+  await shot(page, "drawing");
+  await page.locator(".ctl").getByRole("button", { name: "Done" }).click();
+  check("a drawing");
+
+  await button("More").click();
+  await page.locator(".cg [data-v='6']").click();
+  await page.locator(".eh.tint[data-nc='6']").waitFor();
+  await shot(page, "note-menu");
+  await page.getByRole("menuitem", { name: "Labels" }).click();
+  await page.locator("dialog").getByRole("checkbox", { name: "Ideas" }).click();
+  await shot(page, "labels");
+  await page.locator("dialog").getByRole("button", { name: "Done" }).click();
+  await page.locator(".lch", { hasText: "Ideas" }).waitFor();
+  check("a color and a label");
+
+  await page.keyboard.press("Control+Shift+n");
+  await page.keyboard.type("Garden");
+  await shot(page, "new-folder");
+  await page.keyboard.press("Enter");
+  await page.locator(".row", { hasText: "Garden" }).waitFor();
+  await card("Standup notes").dragTo(page.locator(".row", { hasText: "Garden" }));
+  await page.locator(".row", { hasText: "Garden1" }).waitFor();
+  await button("New Label").click();
+  await page.keyboard.type("ideas");
+  assert.match(await page.locator(".err").textContent(), /already a label/);
+  await page.keyboard.press("Escape");
+  check("a new folder, dragging a note into it, and a label name that is taken");
+
+  await page.keyboard.press("Control+k");
+  await shot(page, "search");
+  await page.keyboard.type("mango");
+  await page.locator(".hit", { hasText: "Mango salad" }).waitFor();
+  await shot(page, "search-results");
+  await page.keyboard.press("Enter");
+  await ed.getByText("Mango salad").waitFor();
+  check("search opens a note");
+
+  await card("Gift ideas").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await card("Gift ideas").waitFor({ state: "detached" });
+  await page.locator(".row", { hasText: "Recently Deleted" }).click();
+  await card("Gift ideas").click();
+  await shot(page, "recently-deleted");
+  await page.locator(".eh").getByRole("button", { name: "Restore" }).click();
+  await card("Gift ideas").waitFor({ state: "detached" });
+  check("deleting and restoring");
+
+  await page.locator(".row", { hasText: "Settings" }).click();
+  await page.locator("#dd-theme").click();
+  await shot(page, "settings");
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await page.locator(".app[data-t=dark]").waitFor();
+  await shot(page, "settings-dark");
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  await card("Weekend trip").click();
+  await shot(page, "home-dark");
+  await page.keyboard.press("Control+Shift+n");
+  await page.keyboard.type("Books");
+  await shot(page, "new-folder-dark");
+  await page.keyboard.press("Escape");
+  await page.locator(".row", { hasText: "Settings" }).click();
+  await page.locator("#dd-language").click();
+  await page.getByRole("menuitemradio", { name: "မြန်မာ" }).click();
+  await page.locator(".app[lang=my]").waitFor();
+  await shot(page, "settings-burmese");
+  await page.locator("#dd-language").click();
+  await page.getByRole("menuitemradio", { name: "English" }).click();
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  check("theme and language");
+
+  await card("Shopping").click();
+  await ed.getByText("Eggs").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" x12");
+  await quit(app);
+  app = await launch();
+  page = app.page;
+  await page.locator(".app[data-t=dark]").waitFor();
+  await page.locator(".card", { hasText: "Shopping" }).click();
+  await page.locator(".ed").getByText("Eggs x12").waitFor();
+  assert.equal(await page.locator(".drw").count(), 1);
+  assert.equal(await page.locator(".tbl textarea").first().inputValue(), "Fruit");
+  await shot(page, "after-restart-dark");
+  await quit(app);
+  check("text typed just before closing is still there after a restart");
+} catch (e) {
+  await app.page.screenshot({ path: join(out, "failed.png") }).catch(() => {});
+  console.error("window errors:", app.errors);
+  app.app.kill();
+  console.error(e);
+  process.exit(1);
+}
+console.log("all passed");
+process.exit(0);

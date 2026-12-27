@@ -1,0 +1,25 @@
+[workspace]
+members = ["core"]
+
+[package]
+name = "notenest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "notenest_lib"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+notenest-core = { path = "core" }
+serde_json = "1"
+tauri = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+
+[profile.release]
+strip = true

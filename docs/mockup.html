@@ -1,0 +1,1143 @@
+<title>Notenest for Windows</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=Open+Sans:wght@400;500;600;700&family=Roboto+Mono:wght@400;600&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one working app window under a screen picker, then the feature map that drives it, then what is still to decide. */
+:root {
+  --pg: #F3F2EE; --pg-fg: #1D1C18; --pg-muted: #625F56; --pg-line: #DDDAD0; --pg-accent: #205EA6; --pg-surface: #FFFFFF; --pg-on-accent: #FFFFFF; --pg-shadow: rgba(29, 28, 24, .28);
+  --f-display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Noto Sans Myanmar", system-ui, sans-serif;
+  --f-app: "Segoe UI Variable Text", "Segoe UI", "Open Sans", "Noto Sans Myanmar", system-ui, sans-serif;
+  --f-mono: "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --pg: #121210; --pg-fg: #E8E6DF; --pg-muted: #A19E94; --pg-line: #2E2D29; --pg-accent: #7FB2D6; --pg-surface: #1B1A17; --pg-on-accent: #10181E; --pg-shadow: rgba(0, 0, 0, .7); color-scheme: dark; }
+}
+:root[data-theme="dark"] { --pg: #121210; --pg-fg: #E8E6DF; --pg-muted: #A19E94; --pg-line: #2E2D29; --pg-accent: #7FB2D6; --pg-surface: #1B1A17; --pg-on-accent: #10181E; --pg-shadow: rgba(0, 0, 0, .7); color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--pg); color: var(--pg-fg); font: 15px/1.55 var(--f-body); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 56px; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: default; }
+svg { display: block; flex: none; }
+:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; }
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 40px; }
+.wrap > * { min-width: 0; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+.page-h { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: baseline; }
+.page-h h1 { font-size: 30px; line-height: 1.1; }
+.page-h p { margin: 0; color: var(--pg-muted); max-width: 70ch; }
+.stage { display: grid; gap: 14px; }
+.stage > * { min-width: 0; }
+.picker { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.picker select { height: 36px; max-width: 100%; min-width: 0; flex: 0 1 300px; width: 0; padding: 0 10px; border: 1px solid var(--pg-line); border-radius: 8px; background: var(--pg-surface); font-weight: 600; }
+.pbtn { height: 36px; min-width: 36px; padding: 0 10px; border: 1px solid var(--pg-line); border-radius: 8px; background: var(--pg-surface); display: inline-grid; place-items: center; font-weight: 500; }
+.pbtn:hover { border-color: var(--pg-accent); }
+.pseg { display: inline-flex; border: 1px solid var(--pg-line); border-radius: 8px; overflow: hidden; background: var(--pg-surface); }
+.pseg button { height: 34px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+.pseg button + button { border-left: 1px solid var(--pg-line); }
+.pseg button[aria-pressed="true"] { background: var(--pg-accent); color: var(--pg-on-accent); }
+.pseg button:focus-visible { outline-offset: -2px; }
+.picker .push { margin-left: auto; }
+.cap { margin: 0; color: var(--pg-muted); max-width: 95ch; min-height: 1.55em; }
+.cap b { color: var(--pg-fg); font-weight: 600; }
+
+.map { display: grid; gap: 18px; }
+.map h2, .diff h2, .ask h2 { font-size: 22px; }
+.map-cols { columns: 4 250px; column-gap: 32px; }
+.mg { break-inside: avoid; padding-bottom: 24px; }
+.mg h3 { font-size: 15px; padding-bottom: 6px; border-bottom: 1px solid var(--pg-line); }
+.mg button { display: block; width: 100%; padding: 4px 0; font-size: 14px; color: var(--pg-fg); }
+.mg button:hover { color: var(--pg-accent); text-decoration: underline; text-underline-offset: 3px; }
+.mg button[aria-current="true"] { color: var(--pg-accent); font-weight: 600; }
+.lower { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 40px 48px; }
+.diff, .ask { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.tw { overflow-x: auto; }
+table.dt { border-collapse: collapse; width: 100%; font-size: 14px; }
+.dt th, .dt td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--pg-line); }
+.dt th { font-weight: 600; color: var(--pg-muted); font-size: 13px; }
+.dt td:first-child { width: 42%; color: var(--pg-muted); }
+.ask dl { margin: 0; display: grid; gap: 14px; }
+.ask dt { font-weight: 600; }
+.ask dd { margin: 2px 0 0; color: var(--pg-muted); font-size: 14px; max-width: 65ch; }
+
+/* ---------- the app window ---------- */
+.app {
+  --bg: #F2F2F7; --pane: #F8F8FB; --card: #FFFFFF; --note: #FFFFFF; --fg: #1C1C1E; --sec: #6A6A70; --div: #E0E0E6; --hover: rgba(28, 28, 60, .06); --press: rgba(28, 28, 60, .1);
+  --accent: #205EA6; --on-accent: #FFFFFF; --sel: rgba(32, 94, 166, .13); --field: #FFFFFF; --field-line: #C9C9D1; --red: #C42B2E; --green: #2F7D3C;
+  --tc1: #205EA6; --tc2: #24837B; --tc3: #BC5215; --tc4: #A02F6F; --nc0: #E4E2DA; --hl: rgba(208, 162, 21, .42);
+  --pop: #FFFFFF; --pop-sh: 0 0 0 1px rgba(0, 0, 0, .09), 0 12px 32px -6px rgba(0, 0, 0, .28); --scrim: rgba(0, 0, 0, .36); --snack: #323236; --snack-fg: #F2F2F7; --snack-ac: #8FC0E4;
+  --nc1: #D14D41; --nc2: #DA702C; --nc3: #D0A215; --nc4: #879A39; --nc5: #3AA99F; --nc6: #4385BE; --nc7: #8B7EC8; --nc8: #CE5D97; --nc9: #878580;
+  color-scheme: light;
+  position: relative; margin: 0 auto; width: 100%; max-width: 1320px; height: 800px; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--fg); font: 14px/20px var(--f-app); border-radius: 9px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent), 0 28px 60px -24px var(--pg-shadow);
+}
+.app[data-t="dark"] {
+  --bg: #000000; --pane: #0D0D0F; --card: #1C1C1E; --note: #151517; --fg: #F2F2F7; --sec: #A0A0A8; --div: #323236; --hover: rgba(255, 255, 255, .07); --press: rgba(255, 255, 255, .12);
+  --accent: #66A0C8; --on-accent: #000000; --sel: rgba(102, 160, 200, .24); --field: #1C1C1E; --field-line: #4A4A50; --red: #FF6A62; --green: #6CCB82;
+  --tc1: #66A0C8; --tc2: #3AA99F; --tc3: #DA702C; --tc4: #CE5D97; --nc0: #48484A; --hl: rgba(208, 162, 21, .38);
+  --pop: #1C1C1E; --pop-sh: 0 0 0 1px rgba(255, 255, 255, .12), 0 12px 32px -6px rgba(0, 0, 0, .8); --scrim: rgba(0, 0, 0, .6); --snack: #E5E5EA; --snack-fg: #1C1C1E; --snack-ac: #205EA6;
+  color-scheme: dark;
+}
+.app.mid { max-width: 820px; } .app.slim { max-width: 420px; }
+.app[lang="my"] { line-height: 1.75; }
+.app :focus-visible { outline-color: var(--accent); outline-offset: -2px; }
+.tb { flex: none; height: 38px; display: flex; align-items: center; gap: 10px; padding-left: 6px; font-size: 12px; user-select: none; }
+.tb .ham { display: none; }
+.tb .logo { width: 20px; height: 20px; border-radius: 5px; margin-left: 6px; }
+.tb .sp { flex: 1; }
+.cb { width: 46px; height: 38px; display: grid; place-items: center; }
+.cb:hover { background: var(--hover); }
+.cb.x:hover { background: #C42B1C; color: #FFFFFF; }
+.cb svg { width: 10px; height: 10px; }
+.cols { flex: 1; min-height: 0; display: flex; position: relative; }
+.ib { width: 32px; height: 32px; border-radius: 6px; display: inline-grid; place-items: center; flex: none; color: var(--fg); }
+.ib:hover:not(:disabled) { background: var(--hover); } .ib:active:not(:disabled) { background: var(--press); }
+.ib:disabled { opacity: .36; }
+.ib.ac { color: var(--accent); }
+.sec { color: var(--sec); } .red { color: var(--red); }
+
+.side { flex: none; width: 236px; display: flex; flex-direction: column; min-height: 0; }
+.side-s { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; }
+.nrow { flex: none; display: flex; gap: 6px; margin: 2px 8px 10px; }
+.srch { flex: none; width: 36px; height: 36px; border-radius: 7px; display: grid; place-items: center; background: var(--card); box-shadow: inset 0 0 0 1px var(--div); }
+.srch:hover { background: color-mix(in srgb, var(--card) 92%, var(--fg)); }
+.nar { display: none; } .app.w-md .nar, .app.w-sm .nar { display: inline-grid; }
+#tok:empty { display: none; }
+.spot { position: absolute; inset: 0; z-index: 34; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 84px 16px 16px; }
+.spb { width: 100%; max-width: 640px; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--pop); box-shadow: var(--pop-sh); }
+.spb .find { flex: none; height: 56px; padding: 0 12px 0 18px; gap: 12px; border: 0; border-radius: 0; background: none; font-size: 18px; }
+.spb .find:focus-within { border: 0; }
+#tok { flex: none; display: flex; max-width: 50%; }
+.spb .find .tok { font-size: 13px; height: 30px; max-width: 100%; min-width: 0; gap: 7px; padding: 0 7px 0 10px; border-radius: 7px; }
+.spb .find .tok button { flex: none; width: 20px; height: 20px; }
+.sres { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 8px 8px; border-top: 1px solid var(--div); }
+.sres h3 { margin: 0; padding: 10px 10px 4px; font: 600 12px/18px var(--f-app); letter-spacing: 0; color: var(--sec); }
+.app[lang="my"] .sres h3 { line-height: 1.7; }
+.hit { width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 12px; }
+.hit > svg { color: var(--accent); } .hit > svg:last-child { color: var(--sec); }
+.hit .n { flex: 1; min-width: 0; } .hit .n b, .hit .n small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit .n b { font-weight: 600; } .hit .n small { font-size: 12px; color: var(--sec); }
+.hit .c { flex: none; font-size: 12px; color: var(--sec); font-variant-numeric: tabular-nums; }
+.hit .bar { flex: none; width: 4px; height: 30px; border-radius: 2px; background: var(--nc); }
+.hit[aria-selected="true"] { background: var(--sel); } .hit[aria-selected="true"] small, .hit[aria-selected="true"] .c { color: var(--fg); }
+.skeys { flex: none; display: flex; gap: 16px; padding: 8px 18px; border-top: 1px solid var(--div); font-size: 12px; color: var(--sec); }
+.skeys kbd { font: inherit; font-weight: 600; color: var(--fg); }
+.app.w-sm .spot { padding: 48px 8px 8px; } .app.w-sm .skeys { display: none; } .app.w-sm .spb .find { font-size: 16px; }
+.newn { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.newn:hover { background: color-mix(in srgb, var(--accent) 90%, var(--fg)); }
+.newn kbd { margin-left: auto; font: 11px var(--f-app); opacity: .85; }
+.sh { display: flex; align-items: center; justify-content: space-between; padding: 12px 2px 2px 10px; font-size: 12px; font-weight: 600; color: var(--sec); min-height: 40px; }
+.sh .ib { width: 28px; height: 28px; }
+.sht { flex: 1; min-height: 28px; display: flex; align-items: center; gap: 6px; margin-left: -6px; padding: 0 6px; border-radius: 5px; font-weight: 600; }
+.sht:hover { background: var(--hover); color: var(--fg); }
+.sht svg { transition: transform .15s; } .sht[aria-expanded="true"] svg { transform: rotate(90deg); }
+.sht .c { font-weight: 400; font-variant-numeric: tabular-nums; }
+.row { width: 100%; min-height: 33px; padding: 4px 10px; border-radius: 6px; display: flex; align-items: center; gap: 10px; }
+.row svg { color: var(--accent); }
+.row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .c { color: var(--sec); font-size: 12px; font-variant-numeric: tabular-nums; }
+.row:hover { background: var(--hover); }
+.row[aria-current="true"] { background: var(--sel); font-weight: 600; }
+.row.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.dot { width: 12px; height: 12px; border-radius: 50%; margin: 0 3px; flex: none; }
+.gap { height: 12px; }
+.side-e { margin: 2px 10px 6px; font-size: 12px; line-height: 1.45; color: var(--sec); }
+.side-f { flex: none; padding: 6px 8px 8px; border-top: 1px solid var(--div); }
+.sync { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 10px; font-size: 12px; color: var(--sec); }
+.sync span { flex: 1; min-width: 0; }
+.link { color: var(--accent); font-weight: 600; border-radius: 4px; padding: 2px 4px; }
+.link:hover { background: var(--hover); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--div); border-top-color: var(--accent); animation: sp .9s linear infinite; flex: none; }
+@keyframes sp { to { transform: rotate(360deg); } }
+
+.list { flex: none; width: 316px; display: flex; flex-direction: column; min-height: 0; background: var(--pane); border-radius: 8px 0 0 0; border: 1px solid var(--div); border-width: 1px 1px 0 1px; }
+.list-h { flex: none; padding: 12px 12px 8px; display: grid; gap: 10px; }
+.lt { display: flex; align-items: center; min-height: 32px; gap: 4px; }
+.lt h2 { flex: 1; min-width: 0; font: 600 20px/28px var(--f-app); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app[lang="my"] .lt h2 { line-height: 1.7; }
+.find { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 10px; border-radius: 6px; background: var(--field); border: 1px solid var(--div); border-bottom-color: var(--field-line); }
+.find:focus-within { border-bottom: 2px solid var(--accent); }
+.find input { flex: 1; min-width: 0; width: 0; border: 0; outline: 0; background: none; padding: 0; }
+.find input::placeholder { color: var(--sec); }
+.find > svg { color: var(--sec); }
+.find .ib { width: 26px; height: 26px; }
+.tok { display: inline-flex; align-items: center; gap: 5px; max-width: 58%; height: 24px; padding: 0 3px 0 8px; border-radius: 5px; background: var(--sel); color: var(--accent); font-size: 12px; font-weight: 600; flex: none; }
+.tok span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok button { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; }
+.tok button:hover { background: var(--hover); }
+.tok .dot { width: 9px; height: 9px; margin: 0; }
+.chipw { flex: none; position: relative; }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 12px 8px; }
+.chips::-webkit-scrollbar { display: none; }
+.chn { position: absolute; top: 0; height: 32px; width: 54px; display: flex; align-items: center; pointer-events: none; }
+.chn button { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; pointer-events: auto; background: var(--card); box-shadow: inset 0 0 0 1px var(--field-line); }
+.chn button:hover { background: color-mix(in srgb, var(--card) 90%, var(--fg)); }
+.chn.lf { left: 0; padding-left: 8px; background: linear-gradient(to right, var(--pane) 68%, transparent); } .chn.lf svg { transform: rotate(180deg); }
+.chn.rt { right: 0; padding-right: 8px; justify-content: flex-end; background: linear-gradient(to left, var(--pane) 68%, transparent); }
+.chip { flex: none; height: 28px; padding: 0 11px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--div); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.chip .dot { width: 9px; height: 9px; margin: 0; }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--field-line); }
+.chip[aria-checked="true"] { background: var(--fg); color: var(--bg); box-shadow: none; }
+.list-b { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 16px; scrollbar-width: thin; }
+.gh { margin: 0; padding: 14px 2px 6px; font: 600 13px/18px var(--f-app); letter-spacing: 0; }
+.app[lang="my"] .gh { line-height: 1.7; }
+button.gh { width: 100%; display: flex; gap: 7px; align-items: center; border-radius: 5px; }
+button.gh svg { margin-left: auto; color: var(--sec); transform: rotate(90deg); }
+button.gh[aria-expanded="false"] svg { transform: none; }
+button.gh:hover { color: var(--accent); }
+/* Same joined cards as the phone: square left edge for the color stripe, rounded on the right. */
+.card { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px 10px 15px; background: var(--note); position: relative; border-left: 4px solid var(--nc, var(--nc0)); }
+.card.plain { border-left: 0; }
+.card:first-child { border-top-right-radius: 10px; } .card:last-child { border-bottom-right-radius: 10px; }
+.card + .card { box-shadow: 0 -1px 0 var(--div); }
+.card:hover { background: color-mix(in srgb, var(--note) 95%, var(--fg)); }
+.card[aria-current="true"] { background: color-mix(in srgb, var(--note) 84%, var(--accent)); }
+.card .ti { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .pinned { color: var(--accent); }
+.card .da { font-size: 11px; color: var(--sec); font-variant-numeric: tabular-nums; flex: none; }
+.card[aria-current="true"] .da { color: var(--fg); }
+.card .two { flex: 1; min-width: 0; } .card .two .ti { display: block; }
+mark { background: var(--hl); color: inherit; border-radius: 3px; }
+.empty { text-align: center; color: var(--sec); padding: 48px 12px; margin: 0; }
+.empty .link { display: block; margin: 10px auto 0; }
+.box { background: var(--card); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--div); padding: 4px; }
+.hint { margin: 0; padding: 0 2px 10px; font-size: 12px; line-height: 1.5; color: var(--sec); }
+
+.note { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border-top: 1px solid var(--div); position: relative; }
+.app[data-t="dark"] .note { background: #000000; }
+.eh { flex: none; min-height: 50px; padding: 5px 14px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+.eh > div { display: flex; align-items: center; gap: 6px; } .eh .r { justify-content: flex-end; }
+.eh .back { display: none; }
+.pl { display: flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent); }
+.pl .ib { width: 42px; height: 36px; border-radius: 999px; }
+.pl .aa { font-size: 17px; line-height: 1; font-weight: 500; }
+.pl .ib[aria-pressed="true"], .pl .ib[aria-expanded="true"] { background: var(--sel); color: var(--accent); }
+.eh.tint { background: var(--nc); color: #FFFFFF; --pill: rgba(0, 0, 0, .2); --on: #FFFFFF; --on-fg: #1C1C1E; }
+.eh.tint[data-nc="3"] { color: #1C1C1E; --pill: rgba(255, 255, 255, .3); --on: #1C1C1E; --on-fg: #FFFFFF; }
+.eh.tint .ib { color: inherit; } .eh.tint .ib:disabled { opacity: .5; } .eh.tint .ib:focus-visible { outline-color: currentColor; }
+.eh.tint .ib:hover:not(:disabled) { background: var(--pill); }
+.eh.tint .pl { background: var(--pill); box-shadow: none; }
+.eh.tint .pl .ib[aria-pressed="true"], .eh.tint .pl .ib[aria-expanded="true"] { background: var(--on); color: var(--on-fg); }
+.nd { margin: 0 0 10px; text-align: center; font-size: 13px; font-weight: 500; color: var(--sec); }
+.menu.fp { width: 336px; max-width: calc(100% - 16px); padding: 12px; border-radius: 14px; }
+.fpi { display: grid; gap: 10px; }
+.fps { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.fps button { padding: 4px 10px; min-height: 34px; border-radius: 7px; }
+.fps button:hover, .fpg button:hover { background: var(--hover); }
+.fpr { display: flex; gap: 10px; }
+.fpg { flex: 1; display: flex; padding: 2px; border-radius: 9px; background: var(--hover); }
+.fpg button { flex: 1; height: 34px; border-radius: 7px; display: grid; place-items: center; font-size: 15px; }
+.fp button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.fp .tcs { padding: 2px 4px; justify-content: space-between; }
+.fp .tcs button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--accent); background: var(--sw, transparent); color: inherit; }
+.es { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.ei { max-width: 820px; min-height: 100%; margin: 0 auto; padding: 12px 40px 32px; display: flex; flex-direction: column; position: relative; }
+.lch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.lch button { height: 26px; padding: 0 10px; border-radius: 13px; background: var(--hover); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
+.lch button:hover { background: var(--press); }
+.nosel { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--sec); padding: 24px; text-align: center; }
+
+.app { --lt: 42px; --lh: 38px; --lb: 34px; --lm: 32px; --ts: 1; }
+.app[data-ts="small"] { --lt: 36px; --lh: 32px; --lb: 29px; --lm: 27px; --ts: .85; }
+.app[data-ts="large"] { --lt: 50px; --lh: 46px; --lb: 41px; --lm: 38px; --ts: 1.2; }
+.ed { outline: none; font-size: calc(16px * var(--ts)); line-height: var(--lb); overflow-wrap: anywhere; white-space: pre-wrap; caret-color: var(--accent); counter-reset: num; }
+.ed .ln { position: relative; --l: var(--lb); min-height: var(--l); line-height: var(--l); }
+.ed .ln:first-child { font-size: calc(18px * var(--ts)); font-weight: 600; }
+.ed .ln.st-title { --l: var(--lt); font-size: calc(26px * var(--ts)); font-weight: 700; }
+.ed .ln.st-heading { --l: var(--lh); font-size: calc(21px * var(--ts)); font-weight: 700; }
+.ed .ln.st-subheading { font-size: calc(18px * var(--ts)); font-weight: 600; }
+.ed .ln.st-body { font-size: calc(16px * var(--ts)); font-weight: 400; }
+.ed .ln.st-mono { --l: var(--lm); font-family: var(--f-mono); font-size: calc(14px * var(--ts)); font-weight: 400; }
+.ed .ln:not(.li-num) { counter-reset: num; }
+.ed .li-num { counter-increment: num; }
+.ed .li-num, .ed .li-dash, .ed .li-bullet { padding-left: 26px; }
+.ed .li-num::before, .ed .li-dash::before, .ed .li-bullet::before { position: absolute; left: 4px; font-weight: 400; }
+.ed .li-num::before { content: counter(num) "."; } .ed .li-dash::before { content: "–"; } .ed .li-bullet::before { content: "•"; left: 7px; }
+.ed .ck { padding-left: 28px; }
+.ed .ck::before { content: ""; position: absolute; left: 0; top: calc((var(--l) - 18px) / 2); width: 18px; height: 18px; border-radius: 4px; border: 2px solid var(--accent); cursor: pointer; }
+.ed .ck.on { color: var(--sec); text-decoration: line-through; }
+.ed .ck.on::before { background: var(--accent); }
+.ed .ck.on::after { content: ""; position: absolute; left: 6px; top: calc(var(--l) / 2 - 6px); width: 6px; height: 10px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.ed .q { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--sec) 60%, transparent); padding-left: 14px; }
+.ed .q.li-num, .ed .q.li-dash, .ed .q.li-bullet, .ed .q.ck { padding-left: 40px; }
+.ed .q.li-num::before, .ed .q.li-dash::before, .ed .q.li-bullet::before, .ed .q.ck::before { left: 14px; } .ed .q.ck.on::after { left: 20px; }
+.ed .ind1 { margin-left: 24px; } .ed .ind2 { margin-left: 48px; } .ed .ind3 { margin-left: 72px; } .ed .ind4 { margin-left: 96px; }
+.ed font[color="#010100"] { color: var(--fg); } .ed font[color="#010101"] { color: var(--tc1); } .ed font[color="#010102"] { color: var(--tc2); } .ed font[color="#010103"] { color: var(--tc3); } .ed font[color="#010104"] { color: var(--tc4); }
+.ed.blank .ln:first-child::after { content: var(--ph); position: absolute; left: 0; top: 0; color: color-mix(in srgb, var(--sec) 75%, transparent); pointer-events: none; }
+.rest { flex: 1; min-height: 60px; cursor: text; }
+.app.ruled .ed .ln:not(.blk) { background: linear-gradient(to top, var(--div) 1px, transparent 1px) 0 0 / 100% var(--l) repeat-y; }
+.app.ruled .rest { background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--lb) - 1px), var(--div) calc(var(--lb) - 1px) var(--lb)); }
+::highlight(links) { color: var(--accent); text-decoration: underline; }
+.calc { position: absolute; color: var(--accent); opacity: .75; pointer-events: none; white-space: pre; }
+.blk { margin: 10px 0; white-space: normal; }
+.ts { overflow-x: auto; border: 1px solid var(--field-line); border-radius: 7px; }
+.ed table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: calc(14px * var(--ts)); line-height: calc(20px * var(--ts)); font-weight: 400; }
+.ed td { min-width: 100px; height: 36px; padding: 7px 10px; border-right: 1px solid var(--field-line); border-bottom: 1px solid var(--field-line); outline: none; vertical-align: top; }
+.ed td:last-child { border-right: 0; } .ed tr:last-child td { border-bottom: 0; }
+.ed td:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.tbl:focus-within td:empty { background: var(--hover); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font: 13px/20px var(--f-app); user-select: none; }
+.btn { height: 32px; padding: 0 14px; border-radius: 6px; font-weight: 600; font-size: 13px; background: var(--card); box-shadow: inset 0 0 0 1px var(--field-line); display: inline-flex; align-items: center; gap: 6px; justify-content: center; }
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--card) 94%, var(--fg)); }
+.btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.btn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+.btn.dan { color: var(--red); }
+.btn:disabled { opacity: .5; }
+.ctl .btn { height: 28px; padding: 0 10px; font-size: 12px; }
+.ctl .end { margin-left: auto; }
+.drw { max-width: 600px; }
+.drw canvas { display: block; width: 100%; aspect-ratio: 252 / 150; border-radius: 9px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--div); cursor: pointer; }
+.app[data-t="dark"] .drw canvas { background: var(--card); }
+.drw.act canvas { cursor: crosshair; touch-action: none; outline: 2px solid var(--accent); }
+.ctl .ib[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.ink { width: 20px; height: 20px; border-radius: 50%; margin: 0 4px; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .4); }
+.ink[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+
+.set { flex: 1; min-width: 0; background: var(--pane); border: 1px solid var(--div); border-width: 1px 0 0 1px; border-radius: 8px 0 0 0; overflow-y: auto; scrollbar-width: thin; }
+.set-i { max-width: 760px; margin: 0 auto; padding: 20px 28px 48px; }
+.set-i > h2 { font: 600 26px/36px var(--f-app); letter-spacing: 0; }
+.set h3 { font: 600 14px/20px var(--f-app); letter-spacing: 0; margin: 26px 0 8px; }
+.app[lang="my"] .set h2, .app[lang="my"] .set h3 { line-height: 1.7; }
+.sg { background: var(--card); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--div); }
+.sr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; width: 100%; min-height: 54px; padding: 10px 16px; }
+.sr + .sr { border-top: 1px solid var(--div); }
+.sr > .l { flex: 1 1 180px; min-width: 0; } .sr small { display: block; font-size: 12px; line-height: 1.5; color: var(--sec); }
+button.sr:hover:not(:disabled) { background: var(--hover); } button.sr:disabled .l { color: var(--sec); }
+.fn { margin: 8px 16px 0; font-size: 12px; line-height: 1.5; color: var(--sec); white-space: pre-line; }
+.dd { flex: none; min-width: 148px; max-width: 100%; min-height: 34px; padding: 4px 10px 4px 12px; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: color-mix(in srgb, var(--card) 95%, var(--fg)); box-shadow: inset 0 0 0 1px var(--field-line); }
+.dd:hover, .dd[aria-expanded="true"] { background: color-mix(in srgb, var(--card) 89%, var(--fg)); }
+.dd svg { color: var(--sec); transform: rotate(90deg); }
+.menu.pick { min-width: 0; }
+.sr:has(.dd) > .l:not(:has(small)) { flex-basis: 90px; }
+.sw { width: 40px; height: 20px; border-radius: 10px; border: 1.5px solid var(--sec); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; left: 3px; top: 2.5px; width: 12px; height: 12px; border-radius: 50%; background: var(--sec); transition: left .15s; }
+[aria-checked="true"] > .sw { background: var(--accent); border-color: var(--accent); } [aria-checked="true"] > .sw::after { left: 22px; background: var(--on-accent); }
+.av { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 17px; font-weight: 600; flex: none; }
+.gm { width: 28px; height: 28px; border-radius: 50%; background: #FFFFFF; color: #4285F4; font-weight: 700; display: grid; place-items: center; box-shadow: inset 0 0 0 1px #DADCE0; flex: none; }
+
+.menu { position: absolute; z-index: 30; min-width: 232px; max-width: 300px; max-height: calc(100% - 16px); overflow-y: auto; padding: 5px; border-radius: 9px; background: var(--pop); box-shadow: var(--pop-sh); }
+.menu .mt { padding: 6px 10px 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi { width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 5px; display: flex; align-items: center; gap: 12px; }
+.mi:hover, .mi:focus-visible { background: var(--hover); } .mi .k { margin-left: auto; font-size: 11px; color: var(--sec); }
+.mi.red, .mi.red svg { color: var(--red); } .mi .tick { margin-left: auto; color: var(--accent); }
+.ms { height: 1px; background: var(--div); margin: 5px 0; }
+.cg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px 2px; padding: 6px 4px; }
+.cg button { display: grid; justify-items: center; gap: 3px; font-size: 11px; line-height: 14px; color: var(--sec); padding: 3px 0; border-radius: 6px; }
+.cg button:hover { background: var(--hover); } .cg i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #FFFFFF; }
+.cg [data-v="0"] i { color: var(--fg); } .cg [data-v="3"] i { color: #1C1C1E; } .cg svg { opacity: 0; } .cg [aria-checked="true"] svg { opacity: 1; } .cg [aria-checked="true"] { color: var(--fg); }
+.tcs { display: flex; gap: 8px; padding: 8px; }
+.tcs button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .35); }
+.tcs .cus { background: conic-gradient(from 90deg, #F00, #FF0, #0F0, #0FF, #00F, #F0F, #F00); }
+.tcs .cus::after { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--pop); }
+.cp { padding: 8px; display: grid; gap: 12px; width: 250px; }
+.cp .sq { height: 140px; border-radius: 7px; position: relative; touch-action: none; cursor: crosshair; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #FFF, transparent), hsl(var(--h) 100% 50%); }
+.cp .sq i { position: absolute; width: 18px; height: 18px; margin: -9px; border-radius: 50%; border: 3px solid #FFFFFF; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); pointer-events: none; }
+.cp input { width: 100%; margin: 0; height: 18px; appearance: none; border-radius: 9px; background: linear-gradient(to right, #F00, #FF0, #0F0, #0FF, #00F, #F0F, #F00); }
+.cp .r { display: flex; align-items: center; gap: 10px; } .cp .r b { font-size: 24px; flex: 1; }
+
+.dlg { position: absolute; inset: 0; z-index: 40; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.dc { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; background: var(--pop); border-radius: 14px; box-shadow: var(--pop-sh); }
+.dc .in { padding: 22px 22px 6px; display: grid; gap: 14px; } .dc h2 { font: 600 19px/26px var(--f-app); letter-spacing: 0; overflow-wrap: anywhere; }
+.app[lang="my"] .dc h2 { line-height: 1.7; }
+.dc p { margin: 0; } .dc .ac { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 22px 20px; }
+.dc .ac .btn { min-width: 92px; height: 36px; border-radius: 8px; }
+.dc .ac .btn:not(.pri) { background: var(--hover); box-shadow: none; }
+.dc .ac .btn:not(.pri):hover { background: var(--press); }
+.dc .ac .btn:disabled { opacity: 1; background: var(--hover); color: var(--sec); }
+.dc input[type="text"] { width: 100%; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--pane); border: 1px solid var(--field-line); outline: none; }
+.dc input[type="text"]:focus { border-color: var(--sec); }
+.dc input[type="text"]::placeholder { color: var(--sec); }
+.dc input.mono { font-family: var(--f-mono); font-size: 14px; } .dc input[type="text"].bad { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } .dc .err { color: var(--red); font-size: 12px; margin-top: 8px; } .dc .err:empty { display: none; }
+.key { font: 600 18px/28px var(--f-mono); user-select: all; padding: 12px; border-radius: 6px; background: var(--hover); text-align: center; overflow-wrap: anywhere; }
+.hello { display: flex; align-items: center; gap: 16px; } .hello svg { color: var(--accent); }
+
+/* Always dark, whatever the theme, as on the phone. */
+.pin { position: absolute; inset: 38px 0 0; z-index: 35; background: #000000; color: #F2F2F7; display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 8px 20px 32px; --pa: #8FC0E4; color-scheme: dark; }
+.pin .ph { align-self: stretch; display: flex; align-items: center; } .pin .ph b { flex: 1; text-align: center; padding-right: 32px; } .pin .ib { color: inherit; } .pin .ib:hover { background: rgba(255, 255, 255, .12) !important; }
+.pin .st { display: flex; gap: 8px; width: min(320px, 100%); margin-top: 24px; } .pin .st span { flex: 1; font-size: 12px; color: #A0A0A8; border-top: 3px solid #3A3A3C; padding-top: 5px; } .pin .st .on { color: #F2F2F7; border-color: var(--pa); }
+.pin .bg { width: 64px; height: 64px; border-radius: 16px; background: #1C1C1E; color: var(--pa); display: grid; place-items: center; margin-top: 72px; } .pin .st + .bg { margin-top: 44px; }
+.pin h2 { font: 600 22px/30px var(--f-app); letter-spacing: 0; margin-top: 18px; text-align: center; } .pin p { margin: 4px 0 0; color: #A0A0A8; text-align: center; }
+.pin label { position: relative; display: flex; gap: 14px; margin-top: 24px; cursor: text; } .pin input { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.pin label i { width: 48px; height: 54px; border-radius: 9px; border: 2px solid #A0A0A8; display: grid; place-items: center; } .pin label i.f::after { content: ""; width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.pin label:focus-within i.cur { border-color: var(--pa); } .pin .bad i { border-color: #FF8A8E; color: #FF8A8E; } .pin .out i { background: #1C1C1E; border-color: #3A3A3C; }
+.pin .m { min-height: 24px; margin-top: 14px; color: #FF9A9D; display: flex; gap: 6px; align-items: center; } .pin .m.ok { color: #8FD19E; }
+.pin .fg { margin-top: 10px; color: var(--pa); font-weight: 600; padding: 7px 12px; border-radius: 6px; } .pin .fg:hover { background: rgba(255, 255, 255, .1); }
+.toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 45; width: max-content; max-width: min(520px, calc(100% - 32px)); display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 8px; background: var(--snack); color: var(--snack-fg); box-shadow: var(--pop-sh); }
+.toast button { color: var(--snack-ac); font-weight: 600; flex: none; }
+.veil { display: none; }
+
+.app.w-md .tb .ham, .app.w-sm .tb .ham { display: grid; }
+.app.w-md .side, .app.w-sm .side { position: absolute; z-index: 20; inset: 0 auto 0 0; width: 264px; background: var(--bg); box-shadow: var(--pop-sh); display: none; }
+.app.w-md.nav .side, .app.w-sm.nav .side { display: flex; }
+.app.w-md.nav .veil, .app.w-sm.nav .veil { display: block; position: absolute; inset: 0; z-index: 19; background: var(--scrim); }
+.app.w-md .list { width: 272px; }
+.app.w-sm .list { width: 100%; border-width: 1px 0 0; border-radius: 0; } .app.w-sm .note { display: none; }
+.app.w-sm.p-note .list { display: none; } .app.w-sm.p-note .note { display: flex; }
+.app.w-sm .eh .back { display: grid; } .app.w-sm .ei { padding-inline: 18px; } .app.w-sm .set-i { padding-inline: 16px; }
+.app.w-sm .cb { width: 40px; } .app.w-sm .eh { padding-inline: 8px; gap: 4px; } .app.w-sm .eh .ib { width: 30px; }
+@media (max-width: 700px) { .picker select { flex: 1 1 180px; } .picker .push { margin-left: 0; } .app { height: 720px; } .pseg.wd { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sht svg { transition: none; } .spin { animation-duration: 3s; } .sw::after { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="page-h">
+    <h1>Notenest for Windows</h1>
+    <p>A clickable mockup of the desktop app, with sample notes. Use it directly, or pick a screen.</p>
+  </header>
+  <section class="stage" aria-label="App mockup">
+    <div class="picker">
+      <button class="pbtn" type="button" id="prev" aria-label="Previous screen">‹</button>
+      <select id="scene" aria-label="Screen"></select>
+      <button class="pbtn" type="button" id="next" aria-label="Next screen">›</button>
+      <div class="pseg wd push" role="group" aria-label="Window width" id="p-width"></div>
+      <div class="pseg" role="group" aria-label="App theme" id="p-theme"></div>
+      <div class="pseg" role="group" aria-label="App language" id="p-lang"></div>
+    </div>
+    <p class="cap" id="cap" aria-live="polite"></p>
+    <div class="app" id="app"></div>
+  </section>
+  <section class="map">
+    <h2>Every feature, by screen</h2>
+    <div class="map-cols" id="map"></div>
+  </section>
+  <div class="lower">
+    <section class="diff">
+      <h2>What changes from the phone</h2>
+      <div class="tw"><table class="dt"><thead><tr><th>Android</th><th>Windows</th></tr></thead><tbody id="diff"></tbody></table></div>
+    </section>
+    <section class="ask">
+      <h2>To decide before building</h2>
+      <dl>
+        <div><dt>What should closing the window do?</dt><dd>Automatic backup can only run while Notenest is running. The mockup assumes closing quits the app. Staying in the system tray would keep backups on schedule.</dd></div>
+        <div><dt>Is right-clicking All Notes the right way into locked notes?</dt><dd>It matches the phone’s hidden long-press, and nothing on screen hints at it. A right-click is easier to do by accident, so a shortcut such as Ctrl+Shift+L could replace it.</dd></div>
+        <div><dt>Google sign-in needs a small backend change</dt><dd>Windows has no Google account picker, so sign-in opens the browser with its own client ID. The backend accepts tokens for one client ID today and would have to accept a second.</dd></div>
+        <div><dt>Who checks the Burmese?</dt><dd>Burmese here is the Android app’s own text, so it still says “phone” in places. Lines new to Windows show in English until they’re translated.</dd></div>
+      </dl>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+const WORDS = {"app_name": ["Notenest", "Notenest"], "folders": ["Folders", "ဖိုင်တွဲများ"], "all_notes": ["All Notes", "မှတ်စုအားလုံး"], "recently_deleted": ["Recently Deleted", "မကြာသေးမီက ဖျက်ထားသည်"], "new_folder": ["New Folder", "ဖိုင်တွဲအသစ်"], "new_note": ["New Note", "မှတ်စုအသစ်"], "folder_name": ["Name", "အမည်"], "rename_folder": ["Rename Folder", "ဖိုင်တွဲအမည်ပြောင်းရန်"], "rename": ["Rename", "အမည်ပြောင်းမည်"], "delete_folder": ["Delete Folder", "ဖိုင်တွဲဖျက်မည်"], "delete_folder_title": ["Delete “%1$s”?", "“%1$s” ကို ဖျက်မလား။"], "delete_folder_message": ["Its notes will move to Recently Deleted.", "၎င်းထဲရှိ မှတ်စုများကို မကြာသေးမီက ဖျက်ထားသည် ထဲသို့ ရွှေ့ပါမည်။"], "labels": ["Labels", "တံဆိပ်များ"], "new_label": ["New Label", "တံဆိပ်အသစ်"], "new_note_row": ["New Note", "မှတ်စုအသစ်"], "close_menu": ["Close menu", "မီနူး ပိတ်ရန်"], "more_options": ["More options", "နောက်ထပ် ရွေးချယ်စရာများ"], "new_label_row": ["New Label", "တံဆိပ်အသစ်"], "label_name": ["Label name", "တံဆိပ်အမည်"], "rename_label": ["Rename Label", "တံဆိပ်အမည်ပြောင်းရန်"], "delete_label": ["Delete Label", "တံဆိပ်ဖျက်မည်"], "delete_label_message": ["Notes with this label keep everything in them. They only lose the label.", "ဤတံဆိပ်ပါသော မှတ်စုများထဲရှိ အကြောင်းအရာအားလုံး ကျန်ရှိနေပါမည်။ တံဆိပ်ကိုသာ ဖယ်ရှားပါမည်။"], "label_exists": ["There’s already a label called “%1$s”.", "“%1$s” အမည်ဖြင့် တံဆိပ်တစ်ခု ရှိပြီးသားဖြစ်သည်။"], "no_labels_yet": ["No labels yet. Make one to group notes from any folder.", "တံဆိပ်များ မရှိသေးပါ။ မည်သည့်ဖိုင်တွဲမှ မှတ်စုများကိုမဆို အုပ်စုဖွဲ့ရန် တံဆိပ်တစ်ခု ဖန်တီးပါ။"], "labels_named": ["Labels: %1$s", "တံဆိပ်များ- %1$s"], "close_search": ["Close search", "ရှာဖွေမှု ပိတ်ရန်"], "search": ["Search", "ရှာရန်"], "suggested": ["Suggested", "အကြံပြုချက်များ"], "notes_with_labels": ["Notes with Labels", "တံဆိပ်ပါသော မှတ်စုများ"], "notes_with_color": ["Notes with Color", "အရောင်ပါသော မှတ်စုများ"], "notes_in_folders": ["Notes in Folders", "ဖိုင်တွဲများထဲရှိ မှတ်စုများ"], "remove_search_filter": ["Remove %1$s", "%1$s ကို ဖယ်ရန်"], "no_notes_with_labels": ["No notes with labels", "တံဆိပ်ပါသော မှတ်စုမရှိပါ"], "pinned": ["Pinned", "ပင်ထိုးထားသည်"], "section_collapsed": ["Collapsed", "ခေါက်ထားသည်"], "section_expanded": ["Expanded", "ဖြန့်ထားသည်"], "notes": ["Notes", "မှတ်စုများ"], "no_notes": ["No Notes", "မှတ်စုမရှိပါ"], "no_results": ["No Results", "ရလဒ်မရှိပါ"], "no_additional_text": ["No additional text", "နောက်ထပ်စာသားမရှိ"], "yesterday": ["Yesterday", "မနေ့က"], "today": ["Today", "ယနေ့"], "previous_7_days": ["Previous 7 Days", "ပြီးခဲ့သော ၇ ရက်"], "previous_30_days": ["Previous 30 Days", "ပြီးခဲ့သော ၃၀ ရက်"], "pin": ["Pin", "ပင်ထိုးမည်"], "unpin": ["Unpin", "ပင်ဖြုတ်မည်"], "priority_sync": ["Priority sync", "ဦးစားပေး စင့်ခ်"], "add_to_priority": ["Add to Priority sync", "ဦးစားပေး စင့်ခ်ထဲ ထည့်မည်"], "remove_from_priority": ["Remove from Priority sync", "ဦးစားပေး စင့်ခ်မှ ဖယ်ရှားမည်"], "priority_added": ["Added to Priority sync", "ဦးစားပေး စင့်ခ်ထဲ ထည့်ပြီးပါပြီ"], "priority_removed": ["Removed from Priority sync", "ဦးစားပေး စင့်ခ်မှ ဖယ်ရှားပြီးပါပြီ"], "no_priority_notes": ["Notes here sync before your other notes. Right-click a note and choose Add to Priority sync.", "ဤနေရာရှိ မှတ်စုများကို အခြားမှတ်စုများထက် အရင် စင့်ခ်လုပ်ပါမည်။ မှတ်စုကို ဖိထားပြီး “ဦးစားပေး စင့်ခ်ထဲ ထည့်မည်” ကို ရွေးပါ။"], "move": ["Move", "ရွှေ့မည်"], "move_to": ["Move to", "ရွှေ့ရန်နေရာ"], "delete": ["Delete", "ဖျက်မည်"], "back": ["Back", "နောက်သို့"], "cancel": ["Cancel", "မလုပ်တော့ပါ"], "create": ["Create", "ဖန်တီးမည်"], "save": ["Save", "သိမ်းမည်"], "clear": ["Clear", "ရှင်းမည်"], "done": ["Done", "ပြီးပြီ"], "share": ["Share", "မျှဝေမည်"], "checklist": ["Checklist", "စစ်ဆေးစာရင်း"], "undo": ["Undo", "ပြန်ယူ"], "redo": ["Redo", "ပြန်လုပ်"], "table": ["Table", "ဇယား"], "drawing": ["Drawing", "ပုံဆွဲ"], "add_row": ["Row", "အတန်း"], "add_row_description": ["Add row", "အတန်းထည့်ရန်"], "add_column": ["Column", "ကော်လံ"], "add_column_description": ["Add column", "ကော်လံထည့်ရန်"], "delete_table": ["Delete table", "ဇယားဖျက်မည်"], "table_deleted": ["Table deleted", "ဇယားဖျက်ပြီးပါပြီ"], "table_cell": ["Row %1$d, column %2$d", "အတန်း %1$d၊ ကော်လံ %2$d"], "pen": ["Pen", "ဘောပင်"], "marker": ["Marker", "မာကာ"], "eraser": ["Eraser", "ခဲဖျက်"], "ink_accent": ["Blue", "အပြာ"], "ink_ink": ["Black or white", "အမည်း သို့မဟုတ် အဖြူ"], "ink_red": ["Red", "အနီ"], "ink_green": ["Green", "အစိမ်း"], "undo_stroke": ["Undo stroke", "နောက်ဆုံးမျဉ်း ပြန်ယူရန်"], "delete_drawing": ["Delete drawing", "ပုံဖျက်မည်"], "drawing_deleted": ["Drawing deleted", "ပုံဖျက်ပြီးပါပြီ"], "note_color": ["Note Color", "မှတ်စုအရောင်"], "note_color_named": ["Note color: %1$s", "မှတ်စုအရောင်- %1$s"], "format": ["Format", "ပုံစံ"], "format_short": ["Aa", "Aa"], "close_format": ["Close format", "ပုံစံ ပိတ်ရန်"], "style_title": ["Title", "ခေါင်းစဉ်"], "style_heading": ["Heading", "ခေါင်းစီး"], "style_subheading": ["Subheading", "ခေါင်းစီးငယ်"], "style_body": ["Body", "စာကိုယ်"], "style_monospaced": ["Monospaced", "အကွာတူ"], "bold": ["Bold", "စာလုံးထူ"], "italic": ["Italic", "စာလုံးစောင်း"], "underline": ["Underline", "မျဉ်းသားရန်"], "strikethrough": ["Strikethrough", "ဖြတ်မျဉ်း"], "list_bulleted": ["Bulleted list", "အစက်ပါစာရင်း"], "list_dashed": ["Dashed list", "တုံးတိုပါစာရင်း"], "list_numbered": ["Numbered list", "နံပါတ်စဉ်စာရင်း"], "indent": ["Indent", "အတွင်းသို့ ရွှေ့ရန်"], "outdent": ["Outdent", "အပြင်သို့ ရွှေ့ရန်"], "block_quote": ["Block quote", "ကိုးကားချက်"], "text_color_default": ["Default color", "မူလအရောင်"], "text_color_blue": ["Blue", "အပြာ"], "text_color_mint": ["Mint", "မင့်စိမ်း"], "text_color_orange": ["Orange", "လိမ္မော်"], "text_color_pink": ["Pink", "ပန်းရောင်"], "text_color_custom": ["Custom color", "စိတ်ကြိုက်အရောင်"], "text_color": ["Text color", "စာလုံးအရောင်"], "settings": ["Settings", "ဆက်တင်"], "appearance": ["Appearance", "အသွင်အပြင်"], "theme_system": ["System", "ဖုန်းအတိုင်း"], "theme_light": ["Light", "အလင်း"], "theme_dark": ["Dark", "အမှောင်"], "language": ["Language", "ဘာသာစကား"], "language_system": ["System default", "ဖုန်းအတိုင်း"], "language_english": ["English", "English"], "language_burmese": ["မြန်မာ", "မြန်မာ"], "sort_by": ["Sort notes by", "မှတ်စုများကို စီရန်"], "sort_edited": ["Date Edited", "ပြင်ဆင်သည့်ရက်"], "sort_created": ["Date Created", "ဖန်တီးသည့်ရက်"], "sort_title": ["Title", "ခေါင်းစဉ်"], "group_by_date": ["Group notes by date", "ရက်စွဲအလိုက် အုပ်စုဖွဲ့ရန်"], "group_by_date_title_hint": ["Notes sorted by title aren’t grouped by date.", "ခေါင်းစဉ်အလိုက် စီထားသော မှတ်စုများကို ရက်စွဲအလိုက် အုပ်စုမဖွဲ့ပါ။"], "text_size": ["Note text size", "မှတ်စု စာလုံးအရွယ်အစား"], "text_size_small": ["Small", "အသေး"], "text_size_medium": ["Medium", "အလတ်"], "text_size_large": ["Large", "အကြီး"], "editor_section": ["Editor", "စာရေးနေရာ"], "line_dividers": ["Lines under text", "စာကြောင်းအောက် မျဉ်းများ"], "line_dividers_hint": ["Draws a ruled line under every line in all notes.", "မှတ်စုအားလုံးတွင် စာကြောင်းတိုင်းအောက်၌ မျဉ်းဆွဲပေးပါသည်။"], "note_colors_setting": ["Note colors", "မှတ်စုအရောင်များ"], "note_colors_setting_hint": ["When off, notes show no colors and can’t be colored. Notes keep their colors for when you turn this back on.", "ပိတ်ထားပါက မှတ်စုများတွင် အရောင်မပြတော့ဘဲ အရောင်ပြောင်း၍လည်း မရပါ။ ပြန်ဖွင့်သည့်အခါ မှတ်စုများ၏ အရောင်များ ပြန်ပေါ်လာပါမည်။"], "account": ["Account", "အကောင့်"], "google_mark": ["G", "G"], "sign_in_with_google": ["Sign in with Google", "Google ဖြင့် ဝင်မည်"], "signing_in": ["Signing in…", "ဝင်နေသည်…"], "sign_in_footnote": ["Optional. Your notes stay on this PC. Sign in to back them up to Google Drive below.", "မဝင်လည်းရပါသည်။ သင့်မှတ်စုများသည် ဤဖုန်းပေါ်တွင် ရှိနေပါမည်။ အောက်ပါ Google Drive သို့ အရန်သိမ်းလိုလျှင် အကောင့်ဝင်ပါ။"], "sign_out": ["Sign out", "ထွက်မည်"], "sign_out_title": ["Sign out?", "ထွက်မလား။"], "sign_out_message": ["Your notes stay on this PC. To back up to Google Drive, you’ll need to sign in again.", "သင့်မှတ်စုများသည် ဤဖုန်းပေါ်တွင် ဆက်ရှိနေပါမည်။ Google Drive သို့ အရန်သိမ်းရန် အကောင့်ပြန်ဝင်ရပါမည်။"], "sign_in_failed": ["Couldn’t sign in. Check your connection.", "ဝင်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"], "sign_in_google_failed": ["Couldn’t sign in with Google. Try again later.", "Google ဖြင့် ဝင်၍မရပါ။ နောက်မှ ထပ်စမ်းကြည့်ပါ။"], "sign_in_no_account": ["Finish signing in to Google in your browser.", "ဝင်ရန် ဤဖုန်းတွင် Google အကောင့်တစ်ခု ထည့်ပါ။"], "sign_in_not_set_up": ["Sign-in isn’t set up in this build.", "ဤဗားရှင်းတွင် အကောင့်ဝင်ခြင်းကို မပြင်ဆင်ထားပါ။"], "retry": ["Retry", "ထပ်စမ်းမည်"], "restore": ["Restore", "ပြန်ယူမည်"], "delete_forever": ["Delete Forever", "အပြီးဖျက်မည်"], "empty": ["Empty", "ရှင်းလင်းမည်"], "recently_deleted_hint": ["Notes are removed for good after %1$d days.", "မှတ်စုများကို %1$d ရက်ကြာပြီးနောက် အပြီးဖျက်ပါမည်။"], "empty_recently_deleted_message": ["This can’t be undone.", "ပြန်ယူ၍ မရနိုင်ပါ။"], "note_count_one": ["%d Note", "မှတ်စု %d ခု"], "note_count_other": ["%d Notes", "မှတ်စု %d ခု"], "days_left_one": ["%d day", "%d ရက်"], "days_left_other": ["%d days", "%d ရက်"], "empty_recently_deleted_title_one": ["Delete %d note forever?", "မှတ်စု %d ခုကို အပြီးဖျက်မလား။"], "empty_recently_deleted_title_other": ["Delete %d notes forever?", "မှတ်စု %d ခုကို အပြီးဖျက်မလား။"], "colors": ["Colors", "အရောင်များ"], "all_colors": ["All colors", "အရောင်အားလုံး"], "filter_by_color": ["Filter by color", "အရောင်ဖြင့် စစ်ထုတ်ရန်"], "no_color_notes": ["No %1$s notes", "%1$s မှတ်စုမရှိပါ"], "no_results_in_color": ["No results for “%1$s” in %2$s", "%2$s ထဲတွင် “%1$s” အတွက် ရလဒ်မရှိပါ"], "note_color_default": ["Default", "မူလ"], "note_color_red": ["Red", "အနီ"], "note_color_orange": ["Orange", "လိမ္မော်"], "note_color_yellow": ["Yellow", "အဝါ"], "note_color_green": ["Green", "အစိမ်း"], "note_color_teal": ["Teal", "စိမ်းပြာ"], "note_color_blue": ["Blue", "အပြာ"], "note_color_purple": ["Purple", "ခရမ်း"], "note_color_pink": ["Pink", "ပန်းရောင်"], "note_color_gray": ["Gray", "မီးခိုး"], "locked_notes": ["Locked notes", "လော့ခ်ချထားသော မှတ်စုများ"], "lock_note": ["Lock note", "မှတ်စုကို လော့ခ်ချမည်"], "unlock": ["Unlock", "လော့ခ်ဖြုတ်မည်"], "locked_note": ["Locked note", "လော့ခ်ချထားသော မှတ်စု"], "note_locked_hidden": ["Locked. Right-click All Notes to find it.", "လော့ခ်ချပြီးပါပြီ။ မှတ်စုအားလုံး ကို ကြာကြာဖိ၍ ရှာပါ။"], "note_unlocked": ["Unlocked. It’s in %1$s again.", "လော့ခ်ဖြုတ်ပြီးပါပြီ။ %1$s တွင် ပြန်ရှိပါပြီ။"], "no_locked_notes": ["No locked notes. Right-click a note and pick Lock note.", "လော့ခ်ချထားသော မှတ်စု မရှိပါ။ မှတ်စုကို ကြာကြာဖိပြီး မှတ်စုကို လော့ခ်ချမည် ကို ရွေးပါ။"], "enter_pin_to_see": ["Enter your PIN to see them.", "ကြည့်ရန် PIN ထည့်ပါ။"], "forgot_pin": ["Forgot PIN?", "PIN မေ့နေပါသလား။"], "set_up_pin_title": ["Set up a PIN", "PIN သတ်မှတ်ပါ"], "new_pin": ["Enter a new PIN", "PIN အသစ် ထည့်ပါ"], "new_pin_sub": ["You’ll use it to open your locked notes.", "လော့ခ်ချထားသော မှတ်စုများကို ၎င်းဖြင့် ဖွင့်ရပါမည်။"], "confirm_pin": ["Enter it again", "ထပ်မံ ထည့်ပါ"], "confirm_pin_sub": ["Type the same 4 numbers to confirm.", "အတည်ပြုရန် ဂဏန်း ၄ လုံးကို ထပ်ရိုက်ပါ။"], "current_pin": ["Enter your current PIN", "လက်ရှိ PIN ကို ထည့်ပါ"], "current_pin_change_sub": ["Then pick a new one and type it twice.", "ထို့နောက် PIN အသစ်ကို ရွေးပြီး နှစ်ကြိမ် ရိုက်ပါ။"], "current_pin_remove_sub": ["Enter your current PIN to remove it.", "ဖယ်ရှားရန် လက်ရှိ PIN ကို ထည့်ပါ။"], "pins_no_match": ["PINs didn’t match. Try again.", "PIN မတူပါ။ ထပ်စမ်းပါ။"], "out_of_tries": ["Too many tries. Use Forgot PIN?", "အကြိမ်များလွန်းပါသည်။ PIN မေ့နေပါသလား ကို သုံးပါ။"], "step_create": ["Create", "ဖန်တီး"], "step_current": ["Current", "လက်ရှိ"], "step_new": ["New", "အသစ်"], "step_confirm": ["Confirm", "အတည်ပြု"], "change_pin": ["Change PIN", "PIN ပြောင်းမည်"], "set_up_pin": ["Set up PIN", "PIN သတ်မှတ်မည်"], "remove_pin": ["Remove PIN", "PIN ဖယ်ရှားမည်"], "remove": ["Remove", "ဖယ်ရှားမည်"], "remove_pin_title": ["Remove your PIN?", "PIN ကို ဖယ်ရှားမလား။"], "remove_pin_message": ["Locked notes stay locked and hidden. Right-clicking All Notes will open them with Windows Hello instead. You can set up a PIN again any time.", "လော့ခ်ချထားသော မှတ်စုများ ဆက်လက် လော့ခ်ချ၍ ဖျောက်ထားပါမည်။ မှတ်စုအားလုံး ကို ကြာကြာဖိလျှင် ဖုန်း၏ လက်ဗွေ သို့မဟုတ် မျက်နှာပြင်လော့ခ်ဖြင့် ပွင့်ပါမည်။ PIN ကို အချိန်မရွေး ပြန်သတ်မှတ်နိုင်ပါသည်။"], "pin_changed_enter": ["PIN changed. Enter it to open.", "PIN ပြောင်းပြီးပါပြီ။ ဖွင့်ရန် ၎င်းကို ထည့်ပါ။"], "pin_changed": ["PIN changed", "PIN ပြောင်းပြီးပါပြီ"], "pin_created": ["PIN created", "PIN ဖန်တီးပြီးပါပြီ"], "pin_removed": ["PIN removed", "PIN ဖယ်ရှားပြီးပါပြီ"], "verified_with_phone_lock": ["Verified with Windows Hello", "ဖုန်းလော့ခ်ဖြင့် အတည်ပြုပြီးပါပြီ"], "verify_title": ["Verify it’s you", "သင်ဖြစ်ကြောင်း အတည်ပြုပါ"], "verify_subtitle": ["Use Windows Hello to reset your Notenest PIN.", "Notenest PIN ကို ပြန်သတ်မှတ်ရန် လက်ဗွေ သို့မဟုတ် ဖုန်း၏ မျက်နှာပြင်လော့ခ်ကို သုံးပါ။"], "no_screen_lock": ["Set up Windows Hello on this PC first. Forgot PIN? uses it to check it’s you.", "ဖုန်းတွင် မျက်နှာပြင်လော့ခ်ကို အရင်သတ်မှတ်ပါ။ PIN မေ့နေပါသလား သည် သင်ဖြစ်ကြောင်း ၎င်းဖြင့် စစ်ဆေးပါသည်။"], "delete_digit": ["Delete digit", "ဂဏန်းဖျက်ရန်"], "close": ["Close", "ပိတ်ရန်"], "wrong_pin_one": ["Wrong PIN. %d try left.", "PIN မှားနေသည်။ %d ကြိမ် ကျန်ပါသည်။"], "wrong_pin_other": ["Wrong PIN. %d tries left.", "PIN မှားနေသည်။ %d ကြိမ် ကျန်ပါသည်။"], "phone_lock_failed": ["Couldn’t open locked notes with Windows Hello. Try again.", "ဖုန်းလော့ခ်ဖြင့် လော့ခ်ချထားသော မှတ်စုများကို ဖွင့်၍မရပါ။ ထပ်စမ်းပါ။"], "remove_pin_needs_screen_lock": ["Set up Windows Hello on this PC first. Without a PIN, it’s what opens your locked notes.", "ဖုန်းတွင် မျက်နှာပြင်လော့ခ်ကို အရင်သတ်မှတ်ပါ။ PIN မရှိလျှင် ၎င်းဖြင့် လော့ခ်ချထားသော မှတ်စုများကို ဖွင့်ရပါမည်။"], "drive_section": ["Google Drive", "Google Drive"], "drive_back_up": ["Back up now", "ယခု အရန်သိမ်းမည်"], "drive_back_up_locked": ["Back up locked notes only", "လော့ခ်ချထားသော မှတ်စုများကိုသာ အရန်သိမ်းမည်"], "drive_locked_no_changes": ["No changes since the last backup", "နောက်ဆုံး အရန်သိမ်းပြီးနောက် ပြောင်းလဲမှု မရှိပါ"], "drive_last_locked_backup": ["Locked notes last backed up %1$s", "လော့ခ်ချထားသော မှတ်စုများ နောက်ဆုံး အရန်သိမ်းချိန် %1$s"], "drive_locked_backed_up": ["Locked notes backed up to Google Drive", "လော့ခ်ချထားသော မှတ်စုများကို Google Drive သို့ အရန်သိမ်းပြီးပါပြီ"], "drive_backed_up_locked_same": ["Backed up. Locked notes haven’t changed, so they weren’t uploaded again.", "အရန်သိမ်းပြီးပါပြီ။ လော့ခ်ချထားသော မှတ်စုများ မပြောင်းလဲသဖြင့် ထပ်မတင်ပါ။"], "drive_up_to_date": ["Already up to date", "အားလုံး အရန်သိမ်းပြီးသား ဖြစ်ပါသည်"], "drive_backed_up_merged": ["Backed up. %1$d notes added and %2$d updated from your other devices.", "အရန်သိမ်းပြီးပါပြီ။ အခြားဖုန်းများမှ မှတ်စု %1$d ခု ထည့်ပြီး %2$d ခု ပြင်ဆင်ပြီး။"], "drive_backed_up_merged_conflicts": ["Backed up. %1$d notes added and %2$d updated from your other devices. %3$d notes changed on both devices were kept as two copies.", "အရန်သိမ်းပြီးပါပြီ။ အခြားဖုန်းများမှ မှတ်စု %1$d ခု ထည့်ပြီး %2$d ခု ပြင်ဆင်ပြီး။ ဖုန်းနှစ်လုံးစလုံးတွင် ပြင်ထားသော မှတ်စု %3$d ခုကို မိတ္တူနှစ်ခုအဖြစ် ထားပေးပါသည်။"], "auto_backup": ["Automatic backup", "အလိုအလျောက် အရန်သိမ်းခြင်း"], "auto_backup_off": ["Off", "ပိတ်ထားမည်"], "auto_backup_daily": ["Every day", "နေ့တိုင်း"], "auto_backup_every_3_days": ["Every 3 days", "၃ ရက်တစ်ကြိမ်"], "auto_backup_weekly": ["Every week", "အပတ်တိုင်း"], "auto_backup_footnote": ["Backs up the same way as Back up now, while Notenest is running, on unmetered networks and when the battery isn’t low.", "“ယခု အရန်သိမ်းမည်” နှင့် အတူတူပင် အရန်သိမ်းပါသည်။ Wi-Fi ချိတ်ထားပြီး ဘက်ထရီ မနည်းသည့်အခါမှသာ လုပ်ပါသည်။ အချိန်အတိအကျကို Android က ရွေးပါသည်။"], "auto_backup_paused": ["Automatic backup is paused because it needs you, for example to enter your recovery key. Click Back up now to fix it.", "အလိုအလျောက် အရန်သိမ်းခြင်းကို ခဏရပ်ထားပါသည်။ ပြန်ဖွင့်ကုဒ် ထည့်ခြင်းကဲ့သို့ သင်လုပ်ရန် လိုအပ်နေပါသည်။ ပြင်ရန် “ယခု အရန်သိမ်းမည်” ကို နှိပ်ပါ။"], "drive_working": ["Working…", "လုပ်ဆောင်နေသည်…"], "drive_restore": ["Restore from Drive", "Drive မှ ပြန်ယူမည်"], "drive_new_recovery_key": ["New recovery key", "ပြန်ဖွင့်ကုဒ် အသစ်"], "drive_signed_out_footnote": ["Sign in with Google above to back up your notes to your Google Drive or restore them from it.", "မှတ်စုများကို သင့် Google Drive သို့ အရန်သိမ်းရန် သို့မဟုတ် ပြန်ယူရန် အထက်တွင် Google ဖြင့် ဝင်ပါ။"], "drive_last_backup": ["Last backup %1$s", "နောက်ဆုံး အရန်သိမ်းချိန် %1$s"], "drive_just_now": ["just now", "ယခုလေးတင်"], "drive_backed_up": ["Backed up to Google Drive", "Google Drive သို့ အရန်သိမ်းပြီးပါပြီ"], "drive_backed_up_copy_failed": ["Backed up, but the readable copy in My Drive couldn’t be updated. Try again later.", "အရန်သိမ်းပြီးပါပြီ၊ သို့သော် My Drive ရှိ ဖတ်ရှုနိုင်သော မိတ္တူကို အပ်ဒိတ်လုပ်၍ မရပါ။ နောက်မှ ထပ်စမ်းပါ။"], "drive_restored": ["Restored. %1$d added, %2$d updated.", "ပြန်ယူပြီးပါပြီ။ %1$d ခု ထည့်ပြီး %2$d ခု ပြင်ဆင်ပြီး။"], "drive_restored_conflicts": ["Restored. %1$d added, %2$d updated. %3$d notes changed on both devices were kept as two copies.", "ပြန်ယူပြီးပါပြီ။ %1$d ခု ထည့်ပြီး %2$d ခု ပြင်ဆင်ပြီး။ ဖုန်းနှစ်လုံးစလုံးတွင် ပြင်ထားသော မှတ်စု %3$d ခုကို မိတ္တူနှစ်ခုအဖြစ် ထားပေးပါသည်။"], "drive_no_backup": ["There’s no backup in Google Drive yet.", "Google Drive တွင် အရန်သိမ်းထားခြင်း မရှိသေးပါ။"], "drive_offline": ["Couldn’t reach Google Drive. Check your connection.", "Google Drive သို့ ချိတ်ဆက်၍မရပါ။ အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပါ။"], "drive_access_failed": ["Notenest didn’t get access to Google Drive.", "Google Drive သုံးခွင့် မရပါ။"], "drive_unreadable": ["The backup in Google Drive couldn’t be read. It may be from a newer version of Notenest.", "Google Drive ရှိ အရန်ဖိုင်ကို ဖတ်၍မရပါ။ Notenest ဗားရှင်းအသစ်ဖြင့် သိမ်းထားခြင်း ဖြစ်နိုင်ပါသည်။"], "drive_key_missing": ["The backup has locked notes, but Google Drive has no key to open them.", "အရန်ဖိုင်တွင် လော့ခ်ချထားသော မှတ်စုများ ပါသော်လည်း Google Drive တွင် ၎င်းတို့ကို ဖွင့်မည့်ကီး မရှိပါ။"], "drive_key_damaged": ["The key file in Google Drive was changed or damaged, so Notenest didn’t use it. Your notes on this PC are unchanged.", "Google Drive ရှိ ကီးဖိုင်ကို ပြောင်းလဲထားခြင်း သို့မဟုတ် ပျက်စီးနေခြင်းကြောင့် Notenest က မသုံးခဲ့ပါ။ ဤဖုန်းရှိ မှတ်စုများ မပြောင်းလဲပါ။"], "drive_vault_closed": ["Locked notes didn’t open. Try again.", "လော့ခ်ချထားသော မှတ်စုများ မပွင့်ပါ။ ထပ်စမ်းပါ။"], "drive_key_adopted": ["This PC can now open locked notes from your other devices.", "ယခု ဤဖုန်းတွင် သင့်အခြားဖုန်းများမှ လော့ခ်ချထားသော မှတ်စုများကို ဖွင့်နိုင်ပါပြီ။"], "drive_new_recovery_key_made": ["New recovery key saved. The old one no longer works.", "ပြန်ဖွင့်ကုဒ်အသစ် သိမ်းပြီးပါပြီ။ ကုဒ်အဟောင်း အလုပ်မလုပ်တော့ပါ။"], "drive_continue": ["Continue", "ဆက်လုပ်မည်"], "restore_title": ["Restore from Google Drive", "Google Drive မှ ပြန်ယူမည်"], "restore_message": ["Merge keeps the notes on this PC and adds the ones from your backup. Replace makes this PC match the backup.", "ပေါင်းမည် သည် ဤဖုန်းရှိ မှတ်စုများကို ထားပြီး အရန်ဖိုင်မှ မှတ်စုများကို ထည့်ပေးပါသည်။ အစားထိုးမည် သည် ဤဖုန်းကို အရန်ဖိုင်အတိုင်း ဖြစ်စေပါသည်။"], "restore_merge": ["Merge", "ပေါင်းမည်"], "restore_replace": ["Replace", "အစားထိုးမည်"], "replace_title": ["Replace the notes on this PC?", "ဤဖုန်းရှိ မှတ်စုများကို အစားထိုးမလား။"], "replace_message": ["Every note, folder and label on this PC is swapped for the backup. Notes that aren’t in the backup are gone for good.", "ဤဖုန်းရှိ မှတ်စု၊ ဖိုင်တွဲနှင့် တံဆိပ်အားလုံးကို အရန်ဖိုင်ဖြင့် အစားထိုးပါမည်။ အရန်ဖိုင်တွင် မပါသော မှတ်စုများ အပြီးပျောက်သွားပါမည်။"], "recovery_key_intro_title": ["Make a recovery key", "ပြန်ဖွင့်ကုဒ် ပြုလုပ်မည်"], "recovery_key_intro_message": ["Your locked notes are backed up still locked. To open them on another device you’ll need a recovery key. Notenest shows it once, after you enter your PIN.", "လော့ခ်ချထားသော မှတ်စုများကို လော့ခ်ချထားလျက်ပင် အရန်သိမ်းပါသည်။ အခြားဖုန်းတွင် ဖွင့်ရန် ပြန်ဖွင့်ကုဒ် လိုပါမည်။ PIN ထည့်ပြီးနောက် Notenest က ၎င်းကို တစ်ကြိမ်သာ ပြပါမည်။"], "recovery_key_title": ["Your recovery key", "သင့် ပြန်ဖွင့်ကုဒ်"], "recovery_key_message": ["Write it down or keep it in a password manager. It’s the only way to open your locked notes on another device, and Notenest won’t show it again.", "၎င်းကို ချရေးထားပါ သို့မဟုတ် စကားဝှက်မန်နေဂျာတွင် သိမ်းပါ။ အခြားဖုန်းတွင် လော့ခ်ချထားသော မှတ်စုများကို ဖွင့်နိုင်သည့် တစ်ခုတည်းသော နည်းလမ်းဖြစ်ပြီး Notenest က ထပ်မပြတော့ပါ။"], "recovery_key_saved": ["I’ve saved it", "သိမ်းပြီးပါပြီ"], "copy": ["Copy", "ကူးမည်"], "new_recovery_key_title": ["Make a new recovery key?", "ပြန်ဖွင့်ကုဒ် အသစ်ပြုလုပ်မလား။"], "new_recovery_key_message": ["Your old recovery key will stop working. Do this if you lost it, while this PC can still open your locked notes.", "ပြန်ဖွင့်ကုဒ်အဟောင်း အလုပ်မလုပ်တော့ပါ။ ကုဒ်ပျောက်သွားပါက ဤဖုန်းက လော့ခ်ချထားသော မှတ်စုများကို ဖွင့်နိုင်ဆဲတွင် ပြုလုပ်ပါ။"], "enter_recovery_key_title": ["Enter your recovery key", "ပြန်ဖွင့်ကုဒ် ထည့်ပါ"], "enter_recovery_key_message": ["Your Google Drive has locked notes from another device. Enter the recovery key Notenest showed you there.", "သင့် Google Drive တွင် အခြားဖုန်းမှ လော့ခ်ချထားသော မှတ်စုများ ရှိပါသည်။ ထိုဖုန်းတွင် Notenest ပြခဲ့သော ပြန်ဖွင့်ကုဒ်ကို ထည့်ပါ။"], "recovery_key_hint": ["XXXX-XXXX-XXXX-XXXX-XXXX-XXXX", "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"], "recovery_key_wrong": ["That recovery key doesn’t match. Check it and try again.", "ပြန်ဖွင့်ကုဒ် မကိုက်ညီပါ။ စစ်ဆေးပြီး ထပ်စမ်းပါ။"], "drive_reset_key": ["Reset locked-notes key", "လော့ခ်ချထားသော မှတ်စုကီး ပြန်သတ်မှတ်မည်"], "reset_key_title": ["Reset the locked-notes key?", "လော့ခ်ချထားသော မှတ်စုကီးကို ပြန်သတ်မှတ်မလား။"], "reset_key_message": ["Notenest makes new keys for your locked notes and a new recovery key, then backs up. Your old recovery key stops opening anything in Google Drive. Your other devices will ask for the new recovery key. Use this if someone else may know your recovery key. Copies they already downloaded can’t be taken back.", "Notenest က လော့ခ်ချထားသော မှတ်စုများအတွက် ကီးအသစ်များနှင့် ပြန်ဖွင့်ကုဒ်အသစ်ကို ပြုလုပ်ပြီး အရန်သိမ်းပါမည်။ ပြန်ဖွင့်ကုဒ်အဟောင်းဖြင့် Google Drive ရှိ မည်သည့်အရာကိုမျှ ဖွင့်၍မရတော့ပါ။ သင့်အခြားဖုန်းများက ပြန်ဖွင့်ကုဒ်အသစ်ကို တောင်းပါမည်။ သင့်ပြန်ဖွင့်ကုဒ်ကို အခြားသူ သိနိုင်သည်ဟု ထင်လျှင် ဤအရာကို သုံးပါ။ ၎င်းတို့ ဒေါင်းလုဒ်လုပ်ပြီးသော မိတ္တူများကိုမူ ပြန်ယူ၍ မရပါ။"], "reset_key_confirm": ["Reset", "ပြန်သတ်မှတ်မည်"], "sign_in_footnote_sync": ["Optional. Signed out, your notes stay on this PC. Sign in to sync your normal notes through the Notenest server and back them up to Google Drive below. Locked notes never go to the server, only to your Drive backup, encrypted.", "မဝင်လည်းရပါသည်။ အကောင့်မဝင်ထားလျှင် သင့်မှတ်စုများသည် ဤဖုန်းပေါ်တွင်သာ ရှိနေပါမည်။ အကောင့်ဝင်ပါက ပုံမှန်မှတ်စုများကို Notenest ဆာဗာမှတစ်ဆင့် စင့်ခ်လုပ်ပြီး အောက်ပါ Google Drive သို့ အရန်သိမ်းနိုင်ပါသည်။ လော့ခ်ချထားသော မှတ်စုများကို ဆာဗာသို့ ဘယ်တော့မှ မပို့ပါ၊ Drive အရန်သို့သာ ကုဒ်ဝှက်၍ သိမ်းပါသည်။"], "sign_out_message_sync": ["Your notes stay on this PC and stop syncing. To sync again or back up to Google Drive, you’ll need to sign in again.", "သင့်မှတ်စုများသည် ဤဖုန်းပေါ်တွင် ဆက်ရှိနေပြီး စင့်ခ်လုပ်ခြင်း ရပ်သွားပါမည်။ ပြန်စင့်ခ်လုပ်ရန် သို့မဟုတ် Google Drive သို့ အရန်သိမ်းရန် အကောင့်ပြန်ဝင်ရပါမည်။"], "delete_account": ["Delete account", "အကောင့်ဖျက်မည်"], "delete_account_title": ["Delete your Notenest account?", "သင့် Notenest အကောင့်ကို ဖျက်မလား။"], "delete_account_message": ["This removes your synced notes, folders, labels and settings from the Notenest server. Notes on this PC and your Google Drive backup stay.", "စင့်ခ်လုပ်ထားသော မှတ်စုများ၊ ဖိုင်တွဲများ၊ တံဆိပ်များနှင့် ဆက်တင်များကို Notenest ဆာဗာမှ ဖယ်ရှားပါမည်။ ဤဖုန်းပေါ်ရှိ မှတ်စုများနှင့် သင့် Google Drive အရန်ဖိုင်သည် ဆက်ရှိနေပါမည်။"], "account_deleted": ["Account deleted", "အကောင့်ဖျက်ပြီးပါပြီ"], "delete_account_failed": ["Couldn’t delete your account", "အကောင့်ကို ဖျက်၍မရပါ"], "syncing": ["Syncing…", "စင့်ခ်လုပ်နေသည်…"], "synced": ["✓ Synced", "✓ စင့်ခ်လုပ်ပြီးပါပြီ"], "sync_failed": ["Couldn’t sync", "စင့်ခ်လုပ်၍ မရပါ"], "sync_last_synced": ["Last synced: %1$s", "နောက်ဆုံး စင့်ခ်လုပ်ချိန်- %1$s"], "sync_changes_waiting": ["Changes waiting to sync", "စင့်ခ်လုပ်ရန် ပြောင်းလဲမှုများ ကျန်ပါသည်"], "sync_just_now": ["just now", "ယခုလေးတင်"], "sync_today_at": ["today at %1$s", "ယနေ့ %1$s"], "sync_yesterday_at": ["yesterday at %1$s", "မနေ့က %1$s"], "sync_date_at": ["%1$s at %2$s", "%1$s %2$s"], "sync_minutes_ago_one": ["%d min ago", "%d မိနစ်က"], "sync_minutes_ago_other": ["%d min ago", "%d မိနစ်က"]};
+const ICONS = {"Back": [2, [["M20 12H4", 0], ["m10 6-6 6 6 6", 0]]], "Chevron": [2, [["m9 18 6-6-6-6", 0]]], "Check": [2, [["M20 6 9 17l-5-5", 0]]], "CheckBold": [3, [["M20 6 9 17l-5-5", 0]]], "Close": [2, [["M18 6 6 18", 0], ["m6 6 12 12", 0]]], "CloseBold": [3, [["M18 6 6 18", 0], ["m6 6 12 12", 0]]], "Plus": [2, [["M5 12h14", 0], ["M12 5v14", 0]]], "Pencil": [2, [["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", 0], ["m15 5 4 4", 0]]], "Tag": [2, [["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z", 0], ["M7 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0z", 1]]], "TagPlus": [2, [["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z", 0], ["M9 6v6", 0], ["M6 9h6", 0]]], "Search": [2, [["M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0z", 0], ["m21 21-4.3-4.3", 0]]], "Palette": [2, [["M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z", 0], ["M13 6.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0z", 1], ["M17 10.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0z", 1], ["M6 12.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0z", 1], ["M8 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0z", 1]]], "Settings": [2, [["M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z", 0], ["M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", 0]]], "Folder": [2, [["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z", 0]]], "NewFolder": [2, [["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z", 0], ["M12 10v6", 0], ["M9 13h6", 0]]], "MoveToFolder": [2, [["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z", 0], ["M8 13h7", 0], ["m12 10 3 3-3 3", 0]]], "Compose": [2, [["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", 0], ["M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z", 0]]], "Delete": [2, [["M3 6h18", 0], ["M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", 0], ["M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", 0], ["M10 11v6", 0], ["M14 11v6", 0]]], "Lock": [2, [["M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z", 0], ["M8 11V7a4 4 0 0 1 8 0v4", 0]]], "Unlock": [2, [["M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z", 0], ["M8 11V7a4 4 0 0 1 7.9-1", 0]]], "Key": [2, [["M3 15.5a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0z", 0], ["m21 2-9.6 9.6", 0], ["m15.5 7.5 3 3L22 7l-3-3", 0]]], "Backspace": [2, [["M21 5H9l-6 7 6 7h12z", 0], ["m12 9 6 6", 0], ["m18 9-6 6", 0]]], "Fingerprint": [2, [["M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4", 0], ["M14 13.12c0 2.38 0 6.38-1 8.88", 0], ["M17.29 21.02c.12-.6.43-2.3.5-3.02", 0], ["M2 12a10 10 0 0 1 18-6", 0], ["M2 16h.01", 0], ["M21.8 16c.2-2 .131-5.354 0-6", 0], ["M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2", 0], ["M8.65 22c.21-.66.45-1.32.57-2", 0], ["M9 6.8a6 6 0 0 1 9 5.2v2", 0]]], "Restore": [2, [["M3 12a9 9 0 1 0 3-6.7L3 8", 0], ["M3 3v5h5", 0]]], "PushPinOutline": [2, [["M12 17v5", 0], ["M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4a1 1 0 0 1 1 1z", 0]]], "PushPin": [2, [["M12 17v5", 0], ["M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4a1 1 0 0 1 1 1z", 1]]], "Star": [2, [["M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z", 0]]], "StarFilled": [2, [["M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z", 1]]], "Share": [2, [["M15 5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", 0], ["M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", 0], ["M15 19a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z", 0], ["m8.59 13.51 6.83 3.98", 0], ["m15.41 6.51-6.82 3.98", 0]]], "Undo": [2, [["M9 14 4 9l5-5", 0], ["M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11", 0]]], "Redo": [2, [["m15 14 5-5-5-5", 0], ["M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13", 0]]], "Checklist": [2, [["m3 7 2 2 4-4", 0], ["m3 17 2 2 4-4", 0], ["M13 6h8", 0], ["M13 12h8", 0], ["M13 18h8", 0]]], "Table": [2, [["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", 0], ["M3 9h18", 0], ["M3 15h18", 0], ["M12 3v18", 0]]], "Nib": [2, [["M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z", 0], ["m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18", 0], ["m2.3 2.3 7.286 7.286", 0], ["M9 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z", 0]]], "Pen": [2, [["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z", 0]]], "Marker": [2, [["m9 11-6 6v3h9l3-3", 0], ["m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4", 0]]], "Eraser": [2, [["M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21", 0], ["m5.082 11.09 8.828 8.828", 0]]], "ListBulleted": [2, [["M3 6h.01", 0], ["M3 12h.01", 0], ["M3 18h.01", 0], ["M8 6h13", 0], ["M8 12h13", 0], ["M8 18h13", 0]]], "ListDashed": [2, [["M3 6h4", 0], ["M3 12h4", 0], ["M3 18h4", 0], ["M11 6h10", 0], ["M11 12h10", 0], ["M11 18h10", 0]]], "ListNumbered": [2, [["M10 12h11", 0], ["M10 18h11", 0], ["M10 6h11", 0], ["M4 10h2", 0], ["M4 6h1v4", 0], ["M6 18H4c0-1 2-2 2-3s-1-1.5-2-1", 0]]], "Quote": [2, [["M17 6H3", 0], ["M21 12H8", 0], ["M21 18H8", 0], ["M3 12v6", 0]]], "Indent": [2, [["M21 5H11", 0], ["M21 12H11", 0], ["M21 19H11", 0], ["m3 8 4 4-4 4", 0]]], "Outdent": [2, [["M21 5H11", 0], ["M21 12H11", 0], ["M21 19H11", 0], ["m7 8-4 4 4 4", 0]]]};
+const NEW = {
+  last_ago: "Last synced: %s", theme: "Theme", search_ph: "Search notes (Ctrl+K or Ctrl+F)", search_in: "Search in %s", recent: "Recent", search_keys: "↑↓ to move|Enter to open|Esc to close", prev_colors: "Previous colors", next_colors: "More colors", browser: "Finish signing in to Google in your browser.", sync_now: "Sync now", more: "More", open_menu: "Open menu",
+  pick_note: "Pick a note to read or edit it.", use_hello: "Use Windows Hello", share_with: "Share “%s”", copy_text: "Copy text", copied: "Copied", mail: "Mail", nearby: "Nearby sharing",
+  type_pin: "Type 4 numbers", locked_preview: "This note is locked, so its text stays hidden here.", close_note: "Closing Notenest saves your notes and syncs quietly.", opens: "Opens %s in your browser", hue: "Hue",
+};
+const DAY = 864e5, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ic = (n, z = 18) => { const [w, ps] = ICONS[n]; return `<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ps.map(([d, f]) => `<path d="${d}"${f ? ' fill="currentColor"' : ""}/>`).join("")}</svg>`; };
+const LOGO = `<svg class="logo" viewBox="20 20 68 68" aria-hidden="true"><rect x="20" y="20" width="68" height="68" fill="#F7F3E8"/><g transform="translate(14 15) scale(.158)"><path d="M120 410q40-40 80 0t80 0t80 0" fill="none" stroke="#0F766E" stroke-width="22" stroke-linecap="round"/><g transform="rotate(35 256 240)"><path d="M256 20C350 110 346 270 256 370C166 270 162 110 256 20z" fill="#14B8A6"/><path d="M256 80V440" stroke="#0F766E" stroke-width="16" stroke-linecap="round"/></g></g></svg>`;
+const CN = ["default", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"], cname = (i) => t("note_color_" + CN[i]);
+const app = $("#app");
+let S, base = { theme: "system", lang: "en", width: "wide" }, H = {}, sceneId = "home", frozen = false, timers = [];
+
+function t(k, ...a) {
+  let s = NEW[k] ?? (WORDS[k] ? WORDS[k][S.lang === "my" ? 1 : 0] : k), i = 0;
+  return s.replace(/%(?:(\d)\$)?[sd]/g, (_, n) => a[n ? n - 1 : i++]);
+}
+const tn = (k, n) => t(`${k}_${n === 1 ? "one" : "other"}`, n);
+const later = (f, ms) => { if (!frozen) timers.push(setTimeout(f, ms)); };
+
+/* ---------- sample notes ---------- */
+const ln = (h, c = "") => `<div class="ln${c ? " " + c : ""}">${h || "<br>"}</div>`;
+const lines = (s) => s.split("\n").map((x) => x.startsWith("☑ ") ? ln(x.slice(2), "ck on") : x.startsWith("☐ ") ? ln(x.slice(2), "ck") : ln(x)).join("");
+const table = (rows) => `<div class="ln blk tbl" contenteditable="false"><div class="ts"><table><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td contenteditable="true">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+const drawing = (st) => `<div class="ln blk drw" contenteditable="false" data-s='${JSON.stringify(st)}'><canvas width="756" height="450"></canvas></div>`;
+const ring = (x, y, r) => Array.from({ length: 17 }, (_, i) => [x + r * Math.cos(i * Math.PI / 8), y + r * Math.sin(i * Math.PI / 8)].map((v) => +v.toFixed(1)));
+function fresh() {
+  const now = new Date(), at = (d, h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - d, h, m).getTime(), T = (m) => Math.max(now - m * 6e4, at(0, 0, 1));
+  let id = 0;
+  const n = (folder, html, edited, o = {}) => ({ id: ++id, folder, html: html.startsWith("<") ? html : lines(html), edited, created: edited, color: 0, labels: [], ...o });
+  const tint = (c, s) => `<font color="#01010${c}">${s}</font>`;
+  const notes = [
+    n(3, ln(tint(1, "Weekend") + " trip") + lines("Leave Friday after work, back Sunday night.\nBooking: airbnb.com/rooms/123\n☑ Book hotel\n☐ Pack charger\n☑ Fill up the tank\n☐ Download offline maps\n☐ Snacks for the drive"), T(18), { color: 6, prio: true, created: at(3, 20, 15) }),
+    n(3, ln("Trip budget") + ln("Split three ways, settle up Monday") + table([["Item", "Paid by", "Cost"], ["Hotel", "Mia", "$240"], ["Gas", "Sam", "$62"], ["Food", "Leo", "$95"]]) + lines("Total $397, about $132 each\nReceipts: www.example.com/trip-receipts.\nFuel 45+30="), T(40), { color: 3 }),
+    n(2, ln("Team offsite") + ln("Thursday, room 4B, 10:00 to 3:00", "st-subheading") + ln("Agenda", "st-heading") + ln("Wins from last quarter", "li-num") + ln(`Spring roadmap, <b>${tint(3, "decide by Friday")}</b>`, "li-num") + ln("Team dinner at 6", "li-num") + ln("Bring", "st-heading") + ln("Laptop and charger", "li-dash") + ln("<strike>Printed seating plan</strike>", "li-dash") + ln(`<i>${tint(2, "One idea")}</i> for onboarding`, "li-dash") + ln("Keep the deck to <u>five slides</u>.", "q") + ln("wifi: offsite-guest / 4B-2024", "st-mono"), T(70), { color: 7, labels: [1, 2] }),
+    n(3, ln(tint(3, "Grocery run")) + lines("Eggs, oat milk, spinach, rice\n☐ Eggs\n☐ Oat milk\n☐ Spinach\n☐ Rice"), T(95), { color: 4, labels: [3] }),
+    n(2, "Q1 planning\nDraft goals by Friday\n☐ Review last quarter’s numbers\n☐ Ask Dana about headcount\n☑ Book the big room", T(150), { color: 7, labels: [1], prio: true, created: at(6, 9, 0) }),
+    n(3, ln("Shelf sketch") + ln("Oak board, 1.4 m wide, two brackets") + drawing([
+      ["marker", "green", [[42, 79], [210, 79]]], ["pen", "ink", [[36, 72], [216, 72], [216, 86], [36, 86], [36, 72]]], ["pen", "ink", [[70, 86], [70, 124], [100, 86]]], ["pen", "ink", [[182, 86], [182, 124], [152, 86]]],
+      ["pen", "accent", [[36, 48], [216, 48]]], ["pen", "accent", [[36, 40], [36, 56]]], ["pen", "accent", [[216, 40], [216, 56]]], ["pen", "red", ring(70, 106, 7)], ["pen", "red", ring(182, 106, 7)]]) + ln("Find the studs before drilling"), at(1, 18, 20), { color: 2, labels: [2] }),
+    n(3, "Book club\nChapter 7, talk about the ending\nBring the library copy back", at(1, 20, 40)),
+    n(2, "Standup notes\nShipped the search fix\nBlocked on the API keys from IT", at(1, 9, 32), { color: 5, labels: [1] }),
+    n(3, "Packing list\nPassport, charger, adapters\n☑ Passport\n☐ Phone charger\n☐ Plug adapters\n☑ Sunglasses", at(2, 19, 12), { color: 2, pinned: true, created: at(40, 10, 0) }),
+    n(3, "Gift ideas\nMom: scarf. Dad: the new cookbook\nSister: concert tickets", at(15, 21, 3), { color: 8, pinned: true, labels: [2], created: at(60, 9, 30) }),
+    n(3, "Running plan\n5k Tuesday, intervals Thursday\nLong run Sunday, 10k easy", at(3, 7, 5)),
+    n(3, "Dentist\nCall to move the appointment\nThey open at 8", at(5, 12, 20)),
+    n(2, "Interview questions\nAsk about the last project they shipped\nWhat would they change about it?", at(9, 16, 45), { color: 3, labels: [1] }),
+    n(3, "Recipes to try\nMiso soup, shakshuka\nBuy gochujang", at(13, 18, 30), { color: 1, labels: [3] }),
+    n(1, "Wi-Fi password\nGuest network: sunflower-42", at(20, 14, 2), { prio: true, created: at(200, 14, 0) }),
+    n(3, "Apartment ideas\nShelf for the hallway\nMeasure the wall first: 1.4 m", at(25, 11, 10), { color: 9, labels: [2] }),
+    n(2, "Expense report\nTaxi receipts from the Osaka trip", at(40, 17, 55), { labels: [1] }),
+    n(1, "Car service\nOil change done at 42,000 km\nNext one at 52,000", at(69, 8, 50), { color: 6 }),
+    n(1, "Router setup\nRouter goes in the living room\nAdmin login is on the sticker", new Date(now.getFullYear() - 1, 5, 14, 10).getTime()),
+    n(1, "Passport numbers\nMia: kept in the blue folder\nRenew before June", at(4, 9, 15), { locked: true }),
+    n(3, "Surprise party\nCake from the corner bakery\nDon’t tell Sam", at(8, 21, 30), { locked: true, color: 8 }),
+    n(3, "Old shopping list\nBatteries, tape, light bulbs", at(12, 10, 0), { deleted: now - 4 * DAY - 36e5 }),
+    n(1, "Parking spot\nLevel 3, row G", at(30, 8, 0), { deleted: now - 21 * DAY - 36e5 }),
+  ];
+  return {
+    notes, next: id + 1, folders: [{ id: 1, name: "Notes" }, { id: 2, name: "Work" }, { id: 3, name: "Personal" }], labels: [{ id: 1, name: "Work" }, { id: 2, name: "Ideas" }, { id: 3, name: "Recipes" }],
+    theme: base.theme, lang: base.lang, width: base.width, sort: "edited", group: true, size: "medium", ruled: false, colors: true, fold: false, open: { labels: true, colors: false }, auto: "daily",
+    me: { name: "Mia Tan", mail: "mia@example.com" }, signing: false, deleting: false, pin: "1234", vault: true, tries: 5,
+    drive: { busy: null, last: now - 3 * 36e5, lastLocked: now - 3 * 36e5, key: true, lockedDirty: false, paused: false }, sync: "idle", lastSync: now - 12 * 6e4, waiting: false,
+    view: { t: "list" }, sel: 1, chip: 0, q: "", searching: false, tok: null, step: null, pane: "list",
+  };
+}
+
+/* ---------- reading notes ---------- */
+const dom = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d; };
+const textLines = (n) => $$(".ln", dom(n.html)).flatMap((l) => l.matches(".tbl") ? $$("tr", l).map((r) => $$("td", r).map((c) => c.textContent).join("  ")) : l.matches(".drw") ? [t("drawing")] : [l.textContent]);
+const title = (n) => textLines(n).map((x) => x.trim()).find(Boolean) || t("new_note");
+const blank = (n) => !/class="ln blk/.test(n.html) && !textLines(n).some((x) => x.trim());
+const byId = (id) => S.notes.find((n) => n.id === id), folder = (id) => S.folders.find((f) => f.id === id);
+const fname = (f) => f.id === 1 && f.name === "Notes" ? t("notes") : f.name;
+const live = () => S.notes.filter((n) => !n.deleted && !n.locked), dead = () => S.notes.filter((n) => n.deleted);
+function scope(v = S.view) {
+  if (v.t === "locked") return S.notes.filter((n) => n.locked && !n.deleted);
+  if (v.t === "deleted") return dead().sort((a, b) => b.deleted - a.deleted);
+  return live().filter((n) => (!v.folder || n.folder === v.folder) && (!v.label || n.labels.includes(v.label)) && (!v.prio || n.prio));
+}
+const viewTitle = () => { const v = S.view; return v.t === "locked" ? t("locked_notes") : v.t === "deleted" ? t("recently_deleted") : v.prio ? t("priority_sync") : v.label ? S.labels.find((l) => l.id === v.label)?.name || "" : v.folder ? fname(folder(v.folder)) : t("all_notes"); };
+function titleHtml(n, q) {
+  const l = $$(".ln", dom(n.html)).find((x) => !x.matches(".blk") && x.textContent.trim());
+  if (!l) return esc(title(n));
+  const ch = [], walk = document.createTreeWalker(l, 4);
+  while (walk.nextNode()) { const c = walk.currentNode.parentElement.closest("font")?.getAttribute("color"); for (const x of walk.currentNode.data) ch.push([x, c]); }
+  const s = ch.map((c) => c[0]).join("").toLowerCase(), k = q.trim().toLowerCase(), hit = new Set();
+  if (k) for (let i = s.indexOf(k); i >= 0; i = s.indexOf(k, i + k.length)) for (let j = 0; j < k.length; j++) hit.add(i + j);
+  let out = "", i = 0;
+  while (i < ch.length) {
+    let j = i; while (j < ch.length && ch[j][1] === ch[i][1] && hit.has(j) === hit.has(i)) j++;
+    let p = esc(ch.slice(i, j).map((c) => c[0]).join("")); const c = ch[i][1];
+    if (hit.has(i)) p = `<mark>${p}</mark>`;
+    if (c && c !== "#010100") p = `<span style="color:${/^#01010\d$/.test(c) ? `var(--tc${c[6]})` : esc(c)}">${p}</span>`;
+    out += p; i = j;
+  }
+  return out;
+}
+const loc = () => S.lang === "my" ? "my" : "en-US", fmt = (d, o) => new Date(d).toLocaleString(loc(), o);
+const dayDiff = (ms) => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / DAY);
+const clock = (ms) => fmt(ms, { hour: "numeric", minute: "2-digit" });
+const when = (ms) => { const d = dayDiff(ms); return d <= 0 ? clock(ms) : d === 1 ? t("yesterday") : d < 7 ? fmt(ms, { weekday: "long" }) : fmt(ms, new Date(ms).getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }); };
+const noteDate = (ms) => S.lang === "my" ? fmt(ms, { dateStyle: "long", timeStyle: "short" }) : `${new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} at ${clock(ms)}`;
+const ago = (ms) => { const m = Math.floor((Date.now() - ms) / 6e4), d = dayDiff(ms); return m < 1 ? t("sync_just_now") : m < 60 ? tn("sync_minutes_ago", m) : d === 0 ? t("sync_today_at", clock(ms)) : d === 1 ? t("sync_yesterday_at", clock(ms)) : t("sync_date_at", fmt(ms, { month: "short", day: "numeric" }), clock(ms)); };
+function sections(list) {
+  const key = S.sort === "created" ? "created" : "edited";
+  const by = S.sort === "title" ? (a, b) => title(a).toLowerCase().localeCompare(title(b).toLowerCase()) : (a, b) => b[key] - a[key];
+  const s = [...list].sort(by), pins = s.filter((n) => n.pinned), rest = s.filter((n) => !n.pinned), out = [];
+  if (pins.length) out.push({ pin: true, label: t("pinned"), notes: pins });
+  if (!S.group || S.sort === "title") { if (rest.length) out.push({ lone: true, label: t("notes"), notes: rest }); return out; }
+  for (const n of rest) {
+    const d = dayDiff(n[key]), y = new Date(n[key]).getFullYear();
+    const label = d <= 0 ? t("today") : d === 1 ? t("yesterday") : d < 7 ? t("previous_7_days") : d < 30 ? t("previous_30_days") : y === new Date().getFullYear() ? fmt(n[key], { month: "long" }) : String(y);
+    const last = out[out.length - 1];
+    if (last && last.label === label) last.notes.push(n); else out.push({ label, notes: [n] });
+  }
+  return out;
+}
+
+/* ---------- drawing the window ---------- */
+app.innerHTML = `<div class="tb"><button class="ib ham" type="button" data-a="nav">${ic("ListBulleted", 16)}</button>${LOGO}<span>Notenest</span><span class="sp"></span>
+  <button class="cb" type="button" data-a="min" aria-label="Minimize"><svg viewBox="0 0 10 10" stroke="currentColor"><path d="M0 5h10"/></svg></button><button class="cb" type="button" data-a="max" aria-label="Maximize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></button><button class="cb x" type="button" data-a="min" aria-label="Close"><svg viewBox="0 0 10 10" stroke="currentColor"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>
+  <div class="cols"><nav class="side" id="side"></nav><div class="veil" data-a="nav"></div><section class="list" id="list"><div class="list-h"><div class="lt" id="lt"></div></div><div class="chipw" id="chipw"><div id="chips" class="chips" role="radiogroup"></div><div class="chn lf" hidden><button type="button" data-a="chipmove" data-id="-1">${ic("Chevron", 16)}</button></div><div class="chn rt" hidden><button type="button" data-a="chipmove" data-id="1">${ic("Chevron", 16)}</button></div></div><div class="list-b" id="lb"></div></section><section class="note" id="note"></section><section class="set" id="set" hidden></section></div><div class="spot" id="sp" role="dialog" aria-modal="true" hidden><div class="spb"><div class="find" id="find"></div><div class="sres" id="sres" role="listbox"></div><div class="skeys" id="skeys"></div></div></div><div id="ov"></div><div id="tst" role="status"></div>`;
+const side = $("#side"), lb = $("#lb"), note = $("#note"), ov = $("#ov"), find = $("#find");
+find.innerHTML = `${ic("Search", 16)}<span id="tok"></span><input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="sres" autocomplete="off" spellcheck="false"><button class="ib" type="button" data-a="qx" id="qx">${ic("Close", 14)}</button>`;
+const q = $("#q");
+const dark = () => S.theme === "dark" || (S.theme === "system" && (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches));
+
+function shell() {
+  const was = app.dataset.t;
+  app.dataset.t = dark() ? "dark" : "light"; app.dataset.ts = S.size; app.lang = S.lang === "my" ? "my" : "en";
+  app.classList.toggle("ruled", S.ruled); app.classList.toggle("mid", S.width === "mid"); app.classList.toggle("slim", S.width === "slim"); app.classList.toggle("p-note", S.pane === "note");
+  app.style.setProperty("--ph", JSON.stringify(t("style_title"))); fit();
+  $(".ham", app).setAttribute("aria-label", t("open_menu"));
+  if (was !== app.dataset.t) paintAll();
+  const seg = (id, val, opts) => { $(id).innerHTML = opts.map(([v, l]) => `<button type="button" data-p="${v}" aria-pressed="${v === val}">${l}</button>`).join(""); };
+  seg("#p-width", S.width, [["wide", "Wide"], ["mid", "Medium"], ["slim", "Narrow"]]); seg("#p-theme", S.theme, [["system", "System"], ["light", "Light"], ["dark", "Dark"]]); seg("#p-lang", S.lang === "my" ? "my" : "en", [["en", "English"], ["my", "မြန်မာ"]]);
+}
+function fit() { const w = app.clientWidth; app.classList.toggle("w-md", w < 940 && w >= 640); app.classList.toggle("w-sm", w < 640); }
+
+function sidebar() {
+  const v = S.view, on = (c) => c ? ' aria-current="true"' : "", L = v.t === "list";
+  const row = (a, id, icon, name, c, cur, extra = "") => `<button class="row" type="button" data-a="${a}" data-id="${id}"${on(cur)}${extra}>${icon}<span class="n">${esc(name)}</span><span class="c">${c}</span></button>`;
+  const head = (k, n) => `<button class="sht" type="button" data-a="foldside" data-id="${k}" aria-expanded="${S.open[k]}">${ic("Chevron", 13)}${t(k)}${S.open[k] ? "" : `<span class="c">${n}</span>`}</button>`;
+  const onColor = (i) => L && !v.folder && !v.label && !v.prio && S.chip === i;
+  const top = $(".side-s", side)?.scrollTop || 0, all = live();
+  const sy = { syncing: `<i class="spin"></i><span>${t("syncing")}</span>`, synced: `<span>${t("synced")}</span>`, failed: `<span>${t("sync_failed")} <button class="link" type="button" data-a="sync">${t("retry")}</button></span>`, idle: `<span>${S.waiting ? t("sync_changes_waiting") : t("last_ago", ago(S.lastSync))}</span><button class="ib" type="button" data-a="sync" aria-label="${t("sync_now")}" title="${t("sync_now")} (F5)">${ic("Restore", 15)}</button>` }[S.sync];
+  side.innerHTML = `<div class="nrow"><button class="newn" type="button" data-a="new">${ic("Compose")}${t("new_note")}<kbd>Ctrl+N</kbd></button><button class="srch" type="button" data-a="search" aria-label="${t("search")}" title="${t("search")} (Ctrl+K)">${ic("Search")}</button></div><div class="side-s">
+    ${row("all", "", ic("Folder"), t("all_notes"), all.length, L && !v.folder && !v.label && !v.prio && !S.chip)}
+    <div class="sh"><span>${t("folders")}</span><button class="ib" type="button" data-a="newfolder" aria-label="${t("new_folder")}" title="${t("new_folder")} (Ctrl+Shift+N)">${ic("NewFolder", 16)}</button></div>
+    ${S.folders.map((f) => row("folder", f.id, ic("Folder"), fname(f), all.filter((n) => n.folder === f.id).length, L && v.folder === f.id)).join("")}
+    ${S.me ? `<div class="gap"></div>${row("prio", "", ic("Star"), t("priority_sync"), all.filter((n) => n.prio).length, L && v.prio)}` : ""}
+    <div class="sh">${head("labels", S.labels.length)}<button class="ib" type="button" data-a="newlabel" aria-label="${t("new_label")}" title="${t("new_label")}">${ic("TagPlus", 16)}</button></div>
+    ${S.labels.length ? [...S.labels].sort((a, b) => a.name.localeCompare(b.name)).filter((l) => S.open.labels || (L && v.label === l.id)).map((l) => row("label", l.id, ic("Tag"), l.name, all.filter((n) => n.labels.includes(l.id)).length, L && v.label === l.id)).join("") : S.open.labels ? `<p class="side-e">${t("no_labels_yet")}</p>` : ""}
+    ${S.colors ? `<div class="sh">${head("colors", 9)}</div>${CN.slice(1).map((_, i) => !S.open.colors && !onColor(i + 1) ? "" : row("color", i + 1, `<i class="dot" style="background:var(--nc${i + 1})"></i>`, cname(i + 1), all.filter((n) => n.color === i + 1).length, onColor(i + 1))).join("")}` : ""}
+    </div>
+    <div class="side-f">${dead().length ? row("deleted", "", ic("Delete"), t("recently_deleted"), dead().length, v.t === "deleted") : ""}${S.me ? `<div class="sync" role="status">${sy}</div>` : ""}<button class="row" type="button" data-a="settings"${on(v.t === "settings")}>${ic("Settings")}<span class="n">${t("settings")}</span></button></div>`;
+  $(".side-s", side).scrollTop = top;
+}
+
+function card(n) {
+  if (S.view.t === "deleted") return `<button class="card plain" type="button" data-a="open" data-id="${n.id}"${S.sel === n.id ? ' aria-current="true"' : ""}><span class="two"><span class="ti">${n.locked ? t("locked_note") : esc(title(n))}</span><span class="sec">${tn("days_left", Math.max(1, Math.ceil((n.deleted + 30 * DAY - Date.now()) / DAY)))}</span></span></button>`;
+  return `<button class="card${S.colors ? "" : " plain"}" type="button" draggable="true" data-a="open" data-id="${n.id}" style="--nc:var(--nc${n.color})"${S.sel === n.id ? ' aria-current="true"' : ""}><span class="ti">${titleHtml(n, "")}</span>${n.pinned ? `<span class="pinned" title="${t("pinned")}">${ic("PushPin", 13)}</span>` : ""}<span class="da">${when(S.sort === "created" ? n.created : n.edited)}</span></button>`;
+}
+let chipSeen = 0, chipT;
+function chipNav() {
+  const c = $("#chips"), max = c.scrollWidth - c.clientWidth, [l, r] = $$(".chn", app);
+  l.hidden = c.scrollLeft < 4; r.hidden = c.scrollLeft > max - 4;
+  l.firstChild.setAttribute("aria-label", t("prev_colors")); r.firstChild.setAttribute("aria-label", t("next_colors"));
+}
+function list() {
+  const v = S.view, isSet = v.t === "settings"; $("#set").hidden = !isSet; $("#list").hidden = note.hidden = isSet;
+  if (isSet) return settings();
+  $("#lt").innerHTML = `<h2>${esc(viewTitle())}</h2>${v.t !== "deleted" ? `<button class="ib ac nar" type="button" data-a="search" aria-label="${t("search")}" title="${t("search")} (Ctrl+K)">${ic("Search")}</button>` : ""}${v.t === "list" ? `<button class="ib ac" type="button" data-a="new" aria-label="${t("new_note")}" title="${t("new_note")} (Ctrl+N)">${ic("Compose")}</button>` : v.t === "deleted" && dead().length ? `<button class="link" type="button" data-a="empty">${t("empty")}</button>` : ""}`;
+  const all = scope(), chips = $("#chips");
+  $("#chipw").hidden = chips.hidden = v.t === "deleted" || !S.colors; chips.setAttribute("aria-label", t("filter_by_color"));
+  if (!chips.hidden) { const x = chips.scrollLeft; chips.innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<button class="chip" type="button" role="radio" data-a="chip" data-id="${i}" aria-checked="${S.chip === i}">${i ? `<i class="dot" style="background:var(--nc${i})"></i>${cname(i)}` : t("all_colors")}</button>`).join(""); chips.scrollLeft = x; if (chipSeen !== S.chip) { chipSeen = S.chip; const c = chips.children[S.chip]; chips.scrollLeft = S.chip ? c.offsetLeft - (chips.clientWidth - c.offsetWidth) / 2 : 0; } chipNav(); }
+  if (v.t === "deleted") { lb.innerHTML = `<p class="hint">${t("recently_deleted_hint", 30)}</p><div>${all.map(card).join("")}</div>`; return; }
+  const col = S.colors ? S.chip : 0, found = all.filter((n) => !col || n.color === col);
+  if (!found.length) { lb.innerHTML = `<p class="empty">${esc(col ? t("no_color_notes", cname(col)) : t(v.t === "locked" ? "no_locked_notes" : v.prio ? "no_priority_notes" : "no_notes"))}</p>`; return; }
+  const secs = sections(found), top = lb.scrollTop;
+  lb.innerHTML = secs.map((x) => { const fold = x.pin && S.fold; return `${x.lone && secs.length === 1 ? "" : x.pin ? `<button class="gh" type="button" data-a="fold" aria-expanded="${!fold}">${x.label}<span class="sec">${x.notes.length}</span>${ic("Chevron", 15)}</button>` : `<h3 class="gh">${x.label}</h3>`}${fold ? "" : `<div>${x.notes.map(card).join("")}</div>`}`; }).join("");
+  lb.scrollTop = top;
+}
+
+/* ---------- search popup ---------- */
+let hi = 0;
+const mark = (text, k) => { const i = k ? text.toLowerCase().indexOf(k) : -1; return i < 0 ? esc(text) : `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + k.length))}</mark>${esc(text.slice(i + k.length))}`; };
+function openSearch() { closeMenu(); drawDone(); app.classList.remove("nav"); if (S.tok?.t === "folder" && !folder(S.tok.v)) S.tok = null; S.step = null; S.searching = true; results(); if (S.booted) { q.focus({ preventScroll: true }); q.select(); } }
+function closeSearch() { S.searching = false; $("#sp").hidden = true; }
+function results() {
+  $("#sp").hidden = !S.searching; $("#sp").setAttribute("aria-label", t("search")); if (!S.searching) return;
+  const K = S.tok, v = S.view, s = S.q.trim().toLowerCase(), all = live(), out = [];
+  const dot = (i) => `<i class="dot" style="background:var(--nc${i})"></i>`, count = (f) => all.filter(f).length;
+  const tk = K?.t === "labels" ? [t("labels"), ic("Tag", 14)] : K?.t === "color" ? [cname(K.v), dot(K.v)] : K?.t === "folder" ? [fname(folder(K.v)), ic("Folder", 14)] : S.step === "folder" ? [t("folders"), ic("Folder", 14)] : S.step === "color" ? [t("colors"), ic("Palette", 14)] : null;
+  q.placeholder = t("search_ph"); q.setAttribute("aria-label", t("search")); if (q.value !== S.q) q.value = S.q;
+  $("#tok").innerHTML = tk ? `<span class="tok">${tk[1]}<span>${esc(tk[0])}</span><button type="button" data-a="untok" aria-label="${esc(t("remove_search_filter", tk[0]))}">${ic("Close", 11)}</button></span>` : "";
+  $("#qx").setAttribute("aria-label", t("close_search")); $("#skeys").innerHTML = t("search_keys").split("|").map((x) => { const [a, ...b] = x.split(" "); return `<span><kbd>${a}</kbd> ${b.join(" ")}</span>`; }).join("");
+  const line = (a, id, icon, name, c, go) => `<button class="hit" type="button" role="option" tabindex="-1" data-a="${a}" data-id="${id}">${icon}<span class="n">${mark(name, s)}</span><span class="c">${c}</span>${go ? ic("Chevron", 14) : ""}</button>`;
+  const hit = (n) => { const ls = textLines(n).map((x) => x.trim()).filter(Boolean), at = s ? ls.findIndex((x, i) => i && x.toLowerCase().includes(s)) : -1, sub = ls[at > 0 ? at : 1]; return `<button class="hit" type="button" role="option" tabindex="-1" data-a="openhit" data-id="${n.id}">${S.colors ? `<i class="bar" style="--nc:var(--nc${n.color})"></i>` : ""}<span class="n"><b>${titleHtml(n, s)}</b><small>${sub ? mark(sub, at > 0 ? s : "") : t("no_additional_text")}</small></span><span class="c">${esc(fname(folder(n.folder)))} · ${when(n.edited)}</span></button>`; };
+  const group = (h, rows) => { if (rows.length) out.push(`<h3>${h}</h3>${rows.join("")}`); };
+  const folders = S.folders.filter((f) => fname(f).toLowerCase().includes(s)), recent = [...all].sort((a, b) => b.edited - a.edited);
+  if (S.step === "folder") group(t("notes_in_folders"), folders.map((f) => line("tokfolder", f.id, ic("Folder"), fname(f), count((n) => n.folder === f.id), 1)));
+  else if (S.step === "color") group(t("notes_with_color"), CN.map((_, i) => i).slice(1).filter((i) => cname(i).toLowerCase().includes(s)).map((i) => line("tokcolor", i, dot(i), cname(i), count((n) => n.color === i), 1)));
+  else if (!s && !K) {
+    group(t("suggested"), [v.t === "list" && v.folder ? line("tokfolder", v.folder, ic("Search"), t("search_in", fname(folder(v.folder))), count((n) => n.folder === v.folder), 1) : "", line("stepfolder", "", ic("Folder"), t("notes_in_folders"), S.folders.length, 1), line("toklabels", "", ic("Tag"), t("notes_with_labels"), count((n) => n.labels.length), 1), S.colors ? line("stepcolor", "", ic("Palette"), t("notes_with_color"), count((n) => n.color), 1) : ""].filter(Boolean));
+    group(t("recent"), recent.slice(0, 5).map(hit));
+  } else {
+    const lname = (l) => S.labels.find((x) => x.id === l)?.name.toLowerCase() || "";
+    const found = recent.filter((n) => (!s || textLines(n).join("\n").toLowerCase().includes(s) || (K?.t === "labels" && n.labels.some((l) => lname(l).includes(s)))) && (K?.t !== "color" || n.color === K.v) && (K?.t !== "folder" || n.folder === K.v) && (K?.t !== "labels" || n.labels.length));
+    if (!K) { group(t("folders"), folders.map((f) => line("folder", f.id, ic("Folder"), fname(f), count((n) => n.folder === f.id)))); group(t("labels"), S.labels.filter((l) => l.name.toLowerCase().includes(s)).map((l) => line("label", l.id, ic("Tag"), l.name, count((n) => n.labels.includes(l.id))))); }
+    const top = found.filter((n) => title(n).toLowerCase().includes(s)); group(t("notes"), [...top, ...found.filter((n) => !top.includes(n))].map(hit));
+    if (!out.length) out.push(`<p class="empty">${esc(K?.t === "color" ? (s ? t("no_results_in_color", S.q.trim(), cname(K.v)) : t("no_color_notes", cname(K.v))) : t(K?.t === "labels" && !s ? "no_notes_with_labels" : s ? "no_results" : "no_notes"))}</p>`);
+  }
+  if (!out.length) out.push(`<p class="empty">${t("no_results")}</p>`);
+  $("#sres").innerHTML = out.join(""); $("#sres").scrollTop = 0; pickHit(0);
+}
+function pickHit(i, scroll) {
+  const hs = $$(".hit", $("#sres")); hi = hs.length ? (i + hs.length) % hs.length : 0;
+  hs.forEach((h, k) => { h.id = "hit-" + k; h.setAttribute("aria-selected", k === hi); }); q.setAttribute("aria-activedescendant", hs.length ? "hit-" + hi : "");
+  if (scroll && hs[hi]) { const box = $("#sres"), r = hs[hi].getBoundingClientRect(), b = box.getBoundingClientRect(); if (!hi) box.scrollTop = 0; else if (r.bottom > b.bottom - 8) box.scrollTop += r.bottom - b.bottom + 8; else if (r.top < b.top + 8) box.scrollTop -= b.top + 8 - r.top; }
+}
+function openHit(id) {
+  closeSearch(); const n = byId(id); if (S.view.t !== "list" || !scope().includes(n) || (S.chip && n.color !== S.chip)) { leave(); S.view = { t: "list" }; S.chip = 0; }
+  if (n.pinned) S.fold = false; if (S.sel !== id) leave(); S.sel = id; S.pane = "note"; render();
+  const c = $(`.card[data-id="${id}"]`, lb); if (c) lb.scrollTop += c.getBoundingClientRect().top - lb.getBoundingClientRect().top - 80;
+}
+
+/* ---------- the editor ---------- */
+let ed, range, tool = { on: null, t: "pen", ink: "accent" };
+function editor() {
+  const n = byId(S.sel); ed = null;
+  if (!n) { note.innerHTML = `<div class="nosel">${ic("Compose", 28)}<span>${t("pick_note")}</span></div>`; return; }
+  const b = (a, i, l, k = "", x = "") => `<button class="ib" type="button" data-a="${a}" aria-label="${esc(l)}" title="${esc(l)}${k && ` (${k})`}"${x}>${ic(i, 17)}</button>`;
+  const back = `<button class="ib back" type="button" data-a="back" aria-label="${t("back")}">${ic("Back")}</button>`;
+  if (n.deleted) {
+    note.innerHTML = `<div class="eh"><div>${back}</div><span></span><div class="r"><button class="btn" type="button" data-a="restore">${ic("Restore", 15)}${t("restore")}</button><button class="btn dan" type="button" data-a="forever">${t("delete_forever")}</button></div></div>${n.locked ? `<div class="nosel">${ic("Lock", 28)}<span>${t("locked_preview")}</span></div>` : `<div class="es"><div class="ei"><div class="ed">${n.html.replace(/contenteditable="true"/g, "")}</div></div></div>`}`;
+    paintAll(); return;
+  }
+  const nc = S.colors ? n.color : 0, h = H[n.id] ||= { s: [n.html], i: 0, at: 0 }, names = n.labels.map((l) => S.labels.find((x) => x.id === l)?.name).filter(Boolean).sort();
+  note.innerHTML = `<div class="eh${nc ? " tint" : ""}" data-nc="${nc}" style="--nc:var(--nc${nc})" role="toolbar" aria-label="${t("editor_section")}"><div>${back}<div class="pl">${b("undo", "Undo", t("undo"), "Ctrl+Z", h.i ? "" : " disabled")}${b("redo", "Redo", t("redo"), "Ctrl+Y", h.i < h.s.length - 1 ? "" : " disabled")}</div></div>
+    <div class="pl"><button class="ib" type="button" data-a="fmt" aria-haspopup="true" aria-expanded="false" aria-label="${t("format")}" title="${t("format")}"><span class="aa">Aa</span></button>${b("ck", "Checklist", t("checklist"), "", ' data-l aria-pressed="false"')}${b("table", "Table", t("table"))}${b("draw", "Nib", t("drawing"))}</div>
+    <div class="r"><div class="pl">${b("share", "Share", t("share"))}<button class="ib" type="button" data-a="more" aria-haspopup="true" aria-label="${t("more")}" title="${t("more")}"><b>⋯</b></button></div></div></div>
+    <div class="es"><div class="ei"><p class="nd">${noteDate(n.edited)}</p>${names.length ? `<div class="lch">${names.map((x) => `<button type="button" data-a="labels">${ic("Tag", 12)}${esc(x)}</button>`).join("")}</div>` : ""}<div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${t("notes")}" spellcheck="false">${n.html}</div><div class="rest" data-a="end"></div><span class="calc" id="calc"></span></div></div>`;
+  ed = $("#ed"); document.execCommand("defaultParagraphSeparator", false, "div"); marks(); paintAll();
+}
+const cleanHtml = () => { const c = ed.cloneNode(true); $$(".ctl", c).forEach((x) => x.remove()); $$(".act", c).forEach((x) => x.classList.remove("act")); return c.innerHTML; };
+function marks() {
+  if (!ed) return;
+  const first = ed.firstElementChild; ed.classList.toggle("blank", !!first && !first.matches(".blk") && !first.textContent);
+  if (!window.Highlight || !CSS.highlights) return;
+  const hl = new Highlight();
+  for (const l of $$(".ln:not(.blk)", ed)) for (const [s, e] of links(l.textContent)) { const r = document.createRange(), a = spot(l, s), z = spot(l, e); if (a && z) { r.setStart(...a); r.setEnd(...z); hl.add(r); } }
+  CSS.highlights.set("links", hl);
+}
+function spot(l, off) { const w = document.createTreeWalker(l, 4); let last; while (w.nextNode()) { const L = w.currentNode.length; if (off <= L) return [w.currentNode, off]; off -= L; last = w.currentNode; } return last && [last, last.length]; }
+const LINK = /(?<![\w@.])(?:https?:\/\/[^\s<>"]+|www\.[^\s<>"]+|[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|app|co|me|edu|gov|info|ai|xyz|tv|us|uk|ca|de|jp|fr|au|in|ly|gg|to)\b(?:[/?#][^\s<>"]*)?)/gi;
+const links = (s) => [...s.matchAll(LINK)].map((m) => [m.index, m.index + m[0].replace(/[.,;:!?'"]+$/, "").length]);
+
+function changed(kind) {
+  const n = byId(S.sel); if (!n || !ed) return;
+  if (![...ed.children].some((c) => c.matches(".ln"))) { ed.innerHTML = ln(esc(ed.textContent)); caretEnd(); }
+  n.html = cleanHtml(); n.edited = Date.now(); touched();
+  const h = H[n.id], now = Date.now();
+  if (kind === "type" && h.kind === "type" && now - h.at < 1500 && h.i) h.s[h.i] = n.html; else { h.s.length = h.i + 1; h.s.push(n.html); if (h.s.length > 100) h.s.shift(); h.i = h.s.length - 1; }
+  h.kind = kind; h.at = now; steps(); marks(); list(); sidebar(); calc(); toolbar();
+}
+function touched() { if (S.me) S.waiting = true; }
+function steps() { const h = H[S.sel]; if (!h) return; $('[data-a="undo"]', note).disabled = !h.i; $('[data-a="redo"]', note).disabled = h.i >= h.s.length - 1; }
+function travel(d) { const h = H[S.sel], n = byId(S.sel); if (!h || h.s[h.i + d] === undefined) return; h.i += d; h.kind = ""; n.html = h.s[h.i]; ed.innerHTML = n.html; tool.on = null; paintAll(); steps(); marks(); caretEnd(); list(); toolbar(); }
+function caretEnd() { ed.focus({ preventScroll: true }); const l = [...ed.children].filter((x) => !x.matches(".blk")).pop(); if (l) caret(l, true); }
+function caret(l, end) { const r = document.createRange(); r.selectNodeContents(l); r.collapse(!end); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+const curRange = () => { const s = getSelection(); return s.rangeCount && ed?.contains(s.anchorNode) ? s.getRangeAt(0) : null; };
+const lineOf = (x) => (x?.nodeType === 1 ? x : x?.parentElement)?.closest?.(".ln");
+function selected() { const r = curRange(); if (!r) return []; const a = lineOf(r.startContainer), z = lineOf(r.endContainer); if (!a || !z) return $$(".ln:not(.blk)", ed).filter((l) => r.intersectsNode(l)); const all = [...ed.children]; return all.slice(all.indexOf(a), all.indexOf(z) + 1).filter((l) => !l.matches(".blk")); }
+function ensure() { if (!ed) return false; if (!curRange()) caretEnd(); return true; }
+const LI = ["li-bullet", "li-dash", "li-num"], ST = ["title", "heading", "subheading", "body", "mono"], STN = { title: "style_title", heading: "style_heading", subheading: "style_subheading", body: "style_body", mono: "style_monospaced" };
+function lineOp(f) { if (!ensure()) return; const ls = selected(); if (ls.length) { f(ls); changed("format"); } }
+const toggleLine = (c) => lineOp((ls) => { const on = ls.every((l) => l.classList.contains(c)); for (const l of ls) { if (c !== "q") l.classList.remove(...LI, "ck", "on"); l.classList.toggle(c, !on); } });
+const setStyle = (s) => lineOp((ls) => ls.forEach((l) => { l.classList.remove(...ST.map((x) => "st-" + x)); l.classList.add("st-" + s); }));
+const indent = (d) => lineOp((ls) => ls.forEach((l) => { const k = [1, 2, 3, 4].find((i) => l.classList.contains("ind" + i)) || 0, m = Math.max(0, Math.min(4, k + d)); if (k) l.classList.remove("ind" + k); if (m) l.classList.add("ind" + m); }));
+function inline(cmd, val) {
+  if (!ensure()) return;
+  const r = curRange(), was = r?.cloneRange(), whole = r?.collapsed && lineOf(r.startContainer);
+  if (whole) { if (!whole.textContent) return; const o = off(whole, r); const x = document.createRange(); x.selectNodeContents(whole); getSelection().removeAllRanges(); getSelection().addRange(x); document.execCommand("styleWithCSS", false, false); document.execCommand(cmd, false, val); const s = spot(whole, o); if (s) getSelection().collapse(...s); }
+  else if (was) { document.execCommand("styleWithCSS", false, false); document.execCommand(cmd, false, val); }
+  changed("format");
+}
+function off(l, r) { const x = document.createRange(); x.selectNodeContents(l); x.setEnd(r.startContainer, r.startOffset); return x.toString().length; }
+function toolbar() {
+  const r = curRange(), l = r && lineOf(r.startContainer); if (!l) return;
+  $$("[data-l]", app).forEach((b) => b.setAttribute("aria-pressed", l.classList.contains(b.dataset.a)));
+  if (!menuEl?.classList.contains("fp")) return;
+  $$('[data-a="mark"]', menuEl).forEach((b) => { let on = false; try { on = document.queryCommandState(b.dataset.id); } catch {} b.setAttribute("aria-pressed", on); });
+  const s = ST.find((x) => l.classList.contains("st-" + x)) || (l === ed.firstElementChild ? "subheading" : "body");
+  $$('[data-a="style"]', menuEl).forEach((b) => b.setAttribute("aria-pressed", b.dataset.id === s));
+  const c = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest("font")?.getAttribute("color") || "#010100", own = /^#01010\d$/.test(c);
+  $$('[data-a="tc"]', menuEl).forEach((b) => b.setAttribute("aria-pressed", own && c[6] === b.dataset.id)); $(".cus", menuEl)?.setAttribute("aria-pressed", !own);
+}
+function formatPanel() {
+  const b = $('[data-a="fmt"]', note); if (!b) return;
+  const g = (a, i, k, l = " data-l") => `<button type="button" data-a="${a}"${l} aria-label="${t(k)}" title="${t(k)}">${ic(i, 17)}</button>`;
+  menu(`<div class="fpi"><div class="fps">${ST.map((s) => `<button type="button" data-a="style" data-id="${s}" style="${{ title: "font-size:20px;font-weight:700", heading: "font-size:17px;font-weight:700", subheading: "font-size:15px;font-weight:600", body: "", mono: "font-family:var(--f-mono);font-size:13px" }[s]}">${t(STN[s])}</button>`).join("")}</div>
+    <div class="fpg">${[["bold", "<b>B</b>", "Ctrl+B"], ["italic", "<i>I</i>", "Ctrl+I"], ["underline", "<u>U</u>", "Ctrl+U"], ["strikethrough", "<s>S</s>", "Ctrl+Shift+X"]].map(([c, x, k]) => `<button type="button" data-a="mark" data-id="${c}" aria-label="${t(c)}" title="${t(c)} (${k})"><span>${x}</span></button>`).join("")}</div>
+    <div class="fpr"><div class="fpg">${g("li-bullet", "ListBulleted", "list_bulleted")}${g("li-dash", "ListDashed", "list_dashed")}${g("li-num", "ListNumbered", "list_numbered")}</div><div class="fpg">${g("outdent", "Outdent", "outdent", "")}${g("indent", "Indent", "indent", "")}${g("q", "Quote", "block_quote")}</div></div>
+    <div class="tcs" role="group" aria-label="${t("text_color")}"><button type="button" data-a="tc" data-id="0" aria-label="${t("text_color_default")}" title="${t("text_color_default")}">A</button>${["blue", "mint", "orange", "pink"].map((c, i) => `<button type="button" data-a="tc" data-id="${i + 1}" style="--sw:var(--tc${i + 1});background:var(--sw)" aria-label="${t("text_color_" + c)}" title="${t("text_color_" + c)}"></button>`).join("")}<button class="cus" type="button" data-a="tc-custom" aria-label="${t("text_color_custom")}" title="${t("text_color_custom")}"></button></div></div>`, 0, 0, "fp");
+  const r = b.parentElement.getBoundingClientRect(), a = app.getBoundingClientRect();
+  menuEl.style.left = Math.max(8, Math.min(r.left - a.left + r.width / 2 - menuEl.offsetWidth / 2, app.clientWidth - menuEl.offsetWidth - 8)) + "px"; menuEl.style.top = r.bottom - a.top + 6 + "px";
+  menuEl.dataset.from = "fmt"; b.setAttribute("aria-expanded", "true"); toolbar();
+}
+
+/* sums: "3+4=" shows its answer, Space types it in */
+function evaluate(src) {
+  const s = src.replace(/ /g, "").replace(/×/g, "*").replace(/÷/g, "/"); let i = 0; const num = (c) => c && /[\d.(-]/.test(c);
+  const atom = () => { if (s[i] === "(") { i++; const v = sum(); if (s[i++] !== ")") throw 0; return v; } const m = /^[\d.]+/.exec(s.slice(i)); if (!m || isNaN(m[0])) throw 0; i += m[0].length; return +m[0]; };
+  const pct = () => { let v = atom(); while (s[i] === "%" && !num(s[i + 1])) { i++; v /= 100; } return v; };
+  const un = () => s[i] === "-" ? (i++, -un()) : s[i] === "+" ? (i++, un()) : pct();
+  const prod = () => { let v = un(); for (;;) { const o = s[i]; if (o === "*") { i++; v *= un(); } else if (o === "/" || (o === "%" && num(s[i + 1]))) { i++; const d = un(); if (!d) throw 0; v = o === "/" ? v / d : v % d; } else return v; } };
+  const sum = () => { let v = prod(); for (;;) { if (s[i] === "+") { i++; v += prod(); } else if (s[i] === "-") { i++; v -= prod(); } else return v; } };
+  try { const v = sum(); return i === s.length && isFinite(v) ? v : null; } catch { return null; }
+}
+function answer(line, at) {
+  if (at < 2 || line[at - 1] !== "=" || (at < line.length && !/\s/.test(line[at]))) return null;
+  let a = at - 1; while (a && "0123456789.+-*/%×÷() ".includes(line[a - 1])) a--;
+  if (a && !/\s/.test(line[a - 1])) { const sp = line.indexOf(" ", a); if (sp < 0 || sp >= at - 1) return null; a = sp + 1; }
+  const e = line.slice(a, at - 1).trim(); if (!/^[\d(.-]/.test(e) || !/[+\-*/%×÷]/.test(e.replace(/^-+/, ""))) return null;
+  const v = evaluate(e); return v === null ? null : String(+v.toPrecision(12));
+}
+function calcNow() { const r = curRange(), l = r?.collapsed && lineOf(r.startContainer); if (!l || l.matches(".blk")) return null; const o = off(l, r), a = answer(l.textContent, o); return a && { a: l.textContent[o - 2] === " " ? " " + a : a, r }; }
+function calc() {
+  const g = $("#calc"); if (!g) return; const c = calcNow(); g.textContent = c ? c.a : ""; if (!c) return;
+  const k = c.r.cloneRange(); if (k.startContainer.nodeType === 3 && k.startOffset) k.setStart(k.startContainer, k.startOffset - 1);
+  const b = [...k.getClientRects()].pop(), p = g.offsetParent.getBoundingClientRect(); if (!b) return;
+  g.style.cssText = `left:${b.right - p.left + 2}px;top:${b.top - p.top}px;font-size:${getComputedStyle(lineOf(c.r.startContainer)).fontSize};line-height:${b.height}px`;
+}
+
+/* tables and drawings */
+function tableTools(b) { $$(".tbl .ctl", ed).forEach((c) => c.parentElement !== b && c.remove()); if (!b || $(".ctl", b)) return; b.insertAdjacentHTML("beforeend", `<div class="ctl"><button class="btn" type="button" data-a="addrow" title="${t("add_row_description")}">${ic("Plus", 13)}${t("add_row")}</button><button class="btn" type="button" data-a="addcol" title="${t("add_column_description")}">${ic("Plus", 13)}${t("add_column")}</button><button class="btn dan end" type="button" data-a="deltable">${t("delete")}</button></div>`); }
+const cellIn = (b) => document.activeElement?.closest?.("td") && b.contains(document.activeElement) ? document.activeElement : null;
+let lastCell = null;
+function addRow(b) { const c = lastCell && b.contains(lastCell) ? lastCell.parentElement : $("tr:last-child", b), r = c.cloneNode(true); $$("td", r).forEach((d) => { d.textContent = ""; }); c.after(r); r.cells[0].focus(); changed("table"); }
+function addCol(b) { const i = lastCell && b.contains(lastCell) ? lastCell.cellIndex : $("tr", b).cells.length - 1; $$("tr", b).forEach((r) => { const d = document.createElement("td"); d.contentEditable = "true"; r.cells[i].after(d); }); $("tr", b).cells[i + 1].focus(); changed("table"); }
+function insertBlock(html) {
+  if (!ensure()) return; const l = lineOf(curRange()?.startContainer) || ed.lastElementChild; const d = dom(html).firstElementChild;
+  l.after(d); if (!d.nextElementSibling) d.insertAdjacentHTML("afterend", ln("")); if (!l.textContent && l !== ed.firstElementChild && !l.matches(".blk")) l.remove(); return d;
+}
+function removeBlock(b, msg) { const n = byId(S.sel), h = n.html; b.remove(); tool.on = null; changed("block"); toast(t(msg), t("undo"), () => { n.html = h; if (S.sel === n.id) { ed.innerHTML = h; paintAll(); changed("block"); } }); }
+const inkCol = (k) => { const c = getComputedStyle(app); return { accent: c.getPropertyValue("--accent"), ink: c.getPropertyValue("--fg"), red: dark() ? "#FF6A62" : "#D13438", green: dark() ? "#6CCB82" : "#2F9E44" }[k]; };
+const strokes = (b) => JSON.parse(b.dataset.s || "[]");
+function paint(b) {
+  const c = $("canvas", b), x = c.getContext("2d"); x.clearRect(0, 0, 756, 450); x.save(); x.scale(3, 3); x.lineCap = x.lineJoin = "round";
+  for (const [k, col, pts] of strokes(b)) { x.globalAlpha = k === "marker" ? .32 : 1; x.lineWidth = k === "marker" ? 13 : 2.2; x.strokeStyle = inkCol(col); x.beginPath(); pts.forEach(([a, z], i) => i ? x.lineTo(a, z) : x.moveTo(a, z)); if (pts.length === 1) x.lineTo(pts[0][0] + .1, pts[0][1]); x.stroke(); }
+  x.restore();
+}
+function paintAll() { $$(".drw", note).forEach(paint); }
+function drawTools(b) {
+  $$(".drw", ed).forEach((d) => { d.classList.remove("act"); $(".ctl", d)?.remove(); }); tool.on = b; if (!b) return; b.classList.add("act");
+  const tb = (k, i) => `<button class="ib" type="button" data-a="dt" data-id="${k}" aria-pressed="${tool.t === k}" aria-label="${t(k)}" title="${t(k)}">${ic(i, 16)}</button>`;
+  b.insertAdjacentHTML("beforeend", `<div class="ctl">${tb("pen", "Pen")}${tb("marker", "Marker")}${tb("eraser", "Eraser")}${["accent", "ink", "red", "green"].map((k) => `<button class="ink" type="button" data-a="ink" data-id="${k}" aria-pressed="${tool.ink === k}" aria-label="${t("ink_" + k)}" title="${t("ink_" + k)}" style="background:${inkCol(k)}"></button>`).join("")}<button class="ib" type="button" data-a="unstroke" aria-label="${t("undo_stroke")}" title="${t("undo_stroke")}"${strokes(b).length ? "" : " disabled"}>${ic("Undo", 16)}</button><button class="ib" type="button" data-a="deldraw" aria-label="${t("delete_drawing")}" title="${t("delete_drawing")}">${ic("Delete", 16)}</button><button class="btn pri end" type="button" data-a="drawdone">${t("done")}</button></div>`);
+}
+function drawDone() { const b = tool.on; if (!b) return; drawTools(null); if (!strokes(b).length) { b.remove(); changed("block"); } }
+note.addEventListener("pointerdown", (e) => {
+  const c = e.target.closest("canvas"), b = c?.parentElement; if (!c || !ed) return; e.preventDefault();
+  if (tool.on !== b) return drawTools(b);
+  const box = c.getBoundingClientRect(), p = (ev) => [Math.max(0, Math.min(252, (ev.clientX - box.left) / box.width * 252)), Math.max(0, Math.min(150, (ev.clientY - box.top) / box.height * 150))].map((v) => +v.toFixed(1));
+  let s = strokes(b); const er = tool.t === "eraser"; if (!er) s.push([tool.t, tool.ink, [p(e)]]);
+  const wipe = (ev) => { const [x, y] = p(ev); s = s.filter((k) => !k[2].some(([a, z], i, L) => { const [m, n] = L[Math.min(i + 1, L.length - 1)]; for (let u = 0; u <= 1; u += .1) if (Math.hypot(a + (m - a) * u - x, z + (n - z) * u - y) < 7) return true; return false; })); };
+  const put = () => { b.dataset.s = JSON.stringify(s); paint(b); }; if (er) wipe(e); put(); c.setPointerCapture(e.pointerId);
+  const mv = (ev) => { if (er) wipe(ev); else s[s.length - 1][2].push(p(ev)); put(); }, up = () => { c.removeEventListener("pointermove", mv); c.removeEventListener("pointerup", up); c.removeEventListener("pointercancel", up); drawTools(b); changed("draw"); };
+  c.addEventListener("pointermove", mv); c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+});
+note.addEventListener("focusin", (e) => { const c = e.target.closest("td"); if (c && ed) { lastCell = c; tableTools(c.closest(".tbl")); } else if (e.target === ed) tableTools(null); });
+note.addEventListener("input", (e) => {
+  if (!ed) return;
+  if (e.inputType === "insertParagraph") { const l = lineOf(curRange()?.startContainer); if (l) { l.classList.remove("on", "st-title", "st-heading", "st-subheading"); } }
+  changed(e.inputType?.startsWith("insertText") || e.inputType?.startsWith("deleteContent") ? "type" : "edit");
+});
+note.addEventListener("paste", (e) => { if (!ed) return; e.preventDefault(); const s = e.clipboardData.getData("text/plain"); s.split(/\r?\n/).forEach((x, i) => { if (i) document.execCommand("insertParagraph"); if (x) document.execCommand("insertText", false, x); }); });
+note.addEventListener("keydown", (e) => {
+  if (!ed) return; const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), cell = e.target.closest("td");
+  if (mod && k === "z") { e.preventDefault(); return travel(e.shiftKey ? 1 : -1); }
+  if (mod && k === "y") { e.preventDefault(); return travel(1); }
+  if (mod && !cell && ((!e.shiftKey && "biu".includes(k)) || (e.shiftKey && k === "x"))) { e.preventDefault(); return inline({ b: "bold", i: "italic", u: "underline", x: "strikethrough" }[k]); }
+  if (cell) {
+    const b = cell.closest(".tbl"), cs = $$("td", b), i = cs.indexOf(cell);
+    if (e.key === "Tab") { e.preventDefault(); const m = i + (e.shiftKey ? -1 : 1); if (m >= cs.length) { lastCell = cell; addRow(b); } else cs[m]?.focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); const d = cell.parentElement.nextElementSibling?.cells[cell.cellIndex]; if (d) d.focus(); else { if (!b.nextElementSibling) b.insertAdjacentHTML("afterend", ln("")); ed.focus(); caret(b.nextElementSibling); } }
+    return;
+  }
+  const r = curRange(), l = r && lineOf(r.startContainer); if (!l) return; const listy = [...LI, "ck"].some((c) => l.classList.contains(c));
+  if (e.key === " ") { const c = calcNow(); if (c) { e.preventDefault(); H[S.sel].kind = ""; document.execCommand("insertText", false, c.a); } }
+  else if (e.key === "Tab" && !mod) { e.preventDefault(); indent(e.shiftKey ? -1 : 1); }
+  else if (listy && ((e.key === "Enter" && !l.textContent) || (e.key === "Backspace" && r.collapsed && !off(l, r)))) { e.preventDefault(); l.classList.remove(...LI, "ck", "on"); changed("format"); }
+});
+note.addEventListener("mousedown", (e) => {
+  if (e.target.closest(".ctl, .eh") && !e.target.closest("input")) e.preventDefault();
+  const l = ed && e.target.closest(".ed .ck"); if (l) { const x = e.clientX - l.getBoundingClientRect().left - (l.classList.contains("q") ? 14 : 0); if (x < 22) { e.preventDefault(); l.classList.toggle("on"); changed("check"); } }
+});
+note.addEventListener("click", (e) => { if (!ed || !(e.ctrlKey || e.metaKey)) return; const r = curRange(), l = r && lineOf(r.startContainer); if (!l) return; const o = off(l, r), k = links(l.textContent).find(([a, z]) => o >= a && o <= z); if (k) toast(t("opens", l.textContent.slice(...k))); });
+document.addEventListener("selectionchange", () => { if (ed && curRange()) { toolbar(); calc(); } });
+
+/* ---------- settings ---------- */
+const choices = (k) => ({
+  auto: [["off", t("auto_backup_off")], ["daily", t("auto_backup_daily")], ["3", t("auto_backup_every_3_days")], ["weekly", t("auto_backup_weekly")]],
+  theme: [["system", t("theme_system")], ["light", t("theme_light")], ["dark", t("theme_dark")]],
+  lang: [["system", t("language_system")], ["en", "English"], ["my", "မြန်မာ"]],
+  sort: [["edited", t("sort_edited")], ["created", t("sort_created")], ["title", t("sort_title")]],
+  size: [["small", t("text_size_small")], ["medium", t("text_size_medium")], ["large", t("text_size_large")]],
+})[k];
+function pickSetting(k, b) {
+  menu(choices(k).map(([v, l]) => `<button class="mi" type="button" role="menuitemradio" data-a="set" data-k="${k}" data-id="${v}" aria-checked="${S[k] === v}"><span${k === "size" ? ` style="font-size:${{ small: 13, medium: 16, large: 19 }[v]}px"` : ""}>${l}</span>${S[k] === v ? `<span class="tick">${ic("Check", 16)}</span>` : ""}</button>`).join(""), 0, 0, "pick");
+  menuEl.style.width = b.offsetWidth + "px"; const r = b.getBoundingClientRect(), a = app.getBoundingClientRect(), h = menuEl.offsetHeight, low = r.bottom - a.top + 4;
+  menuEl.style.left = r.right - a.left - menuEl.offsetWidth + "px"; menuEl.style.top = (low + h > app.clientHeight - 8 ? r.top - a.top - h - 4 : low) + "px";
+  menuEl.dataset.from = "pickset" + k; b.setAttribute("aria-expanded", "true"); if (S.booted) $('[aria-checked="true"]', menuEl).focus({ preventScroll: true });
+}
+function settings() {
+  const el = $("#set"), top = el.scrollTop, D = S.drive, sig = !!S.me, busy = !!D.busy, hasLocked = S.notes.some((n) => n.locked && !n.deleted);
+  const drop = (k, l, sub) => `<div class="sr"><span class="l" id="l-${k}">${l}${sub ? `<small>${sub}</small>` : ""}</span><button class="dd" type="button" data-a="pickset" data-k="${k}" id="dd-${k}" aria-haspopup="menu" aria-expanded="false" aria-labelledby="l-${k} dd-${k}"><span>${choices(k).find((o) => o[0] === S[k])[1]}</span>${ic("Chevron", 13)}</button></div>`;
+  const sw = (k, l, sub, off) => `<button class="sr" type="button" role="switch" data-a="flip" data-id="${k}" aria-checked="${S[k] && !off}"${off ? " disabled" : ""}><span class="l">${l}${sub ? `<small>${sub}</small>` : ""}</span><i class="sw"></i></button>`;
+  const act = (a, l, o = {}) => `<button class="sr" type="button" data-a="${a}"${o.off ? " disabled" : ""}><span class="l${o.red && !o.off ? " red" : ""}">${l}${o.sub ? `<small>${o.sub}</small>` : ""}</span>${o.spin ? '<i class="spin"></i>' : o.go ? ic("Chevron", 15) : ""}</button>`;
+  const lastAll = sig && t("drive_last_backup", Date.now() - D.last < 6e4 ? t("drive_just_now") : ago(D.last)), lastL = sig && D.lastLocked !== D.last && t("drive_last_locked_backup", ago(D.lastLocked));
+  el.innerHTML = `<div class="set-i"><h2>${t("settings")}</h2>
+  <h3>${t("account")}</h3><div class="sg">${sig ? `<div class="sr"><span class="av">${S.me.name[0]}</span><span class="l">${S.me.name}<small>${S.me.mail}</small></span></div>${act("signout", t("sign_out"), { red: true, off: S.deleting })}` : S.signing ? `<div class="sr"><span class="gm">G</span><span class="l">${t("signing_in")}<small>${t("browser")}</small></span><i class="spin"></i><button class="btn" type="button" data-a="cancelsign">${t("cancel")}</button></div>` : `<button class="sr" type="button" data-a="signin"><span class="gm">G</span><span class="l">${t("sign_in_with_google")}</span>${ic("Chevron", 15)}</button>`}</div><p class="fn">${sig ? (S.waiting ? t("sync_changes_waiting") : t("last_ago", ago(S.lastSync))) : t("sign_in_footnote_sync")}</p>
+  <h3>${t("drive_section")}</h3><div class="sg">${act("backup", t(D.busy === "all" ? "drive_working" : "drive_back_up"), { off: !sig || busy, spin: D.busy === "all" })}${hasLocked ? act("backuplocked", t(D.busy === "locked" ? "drive_working" : "drive_back_up_locked"), { off: !sig || busy || !D.lockedDirty, spin: D.busy === "locked", sub: sig && !busy && !D.lockedDirty ? t("drive_locked_no_changes") : "" }) : ""}${act("restoredrive", t("drive_restore"), { off: !sig || busy, go: true })}${S.vault ? act("newkey", t("drive_new_recovery_key"), { off: !sig || busy }) + act("resetkey", t("drive_reset_key"), { off: !sig || busy, red: true }) : ""}</div><p class="fn">${[lastAll, lastL, !sig && t("drive_signed_out_footnote")].filter(Boolean).join("\n")}</p>
+  ${sig ? `<div class="sg" style="margin-top:12px">${drop("auto", t("auto_backup"), t(D.paused && S.auto !== "off" ? "auto_backup_paused" : "auto_backup_footnote"))}</div>` : ""}
+  <h3>${t("appearance")}</h3><div class="sg">${drop("theme", t("theme"))}${drop("lang", t("language"))}</div>
+  <h3>${t("notes")}</h3><div class="sg">${drop("sort", t("sort_by"))}${sw("group", t("group_by_date"), S.sort === "title" ? t("group_by_date_title_hint") : "", S.sort === "title")}</div>
+  <h3>${t("editor_section")}</h3><div class="sg">${drop("size", t("text_size"))}${sw("ruled", t("line_dividers"), t("line_dividers_hint"))}${sw("colors", t("note_colors_setting"), t("note_colors_setting_hint"))}</div>
+  <h3>${t("locked_notes")}</h3><div class="sg">${act("changepin", t(S.pin ? "change_pin" : "set_up_pin"), { go: true })}${S.pin ? act("removepin", t("remove_pin"), { red: true }) : ""}</div>
+  ${sig ? `<h3></h3><div class="sg">${act("delacct", t("delete_account"), { red: true, off: S.deleting, spin: S.deleting })}</div>` : ""}</div>`;
+  el.scrollTop = top;
+}
+
+/* ---------- menus, dialogs, PIN, toast ---------- */
+let menuEl = null, dlg = null, toastT;
+function closeMenu() { menuEl?.remove(); menuEl = null; $('.dd[aria-expanded="true"]', app)?.setAttribute("aria-expanded", "false"); $('[data-a="fmt"]', note)?.setAttribute("aria-expanded", "false"); }
+function menu(html, x, y, cls = "") {
+  closeMenu(); menuEl = document.createElement("div"); menuEl.className = "menu " + cls; menuEl.setAttribute("role", "menu"); menuEl.innerHTML = html; app.append(menuEl);
+  const w = menuEl.offsetWidth, h = menuEl.offsetHeight; menuEl.style.left = Math.max(8, Math.min(x, app.clientWidth - w - 8)) + "px"; menuEl.style.top = Math.max(8, Math.min(y, app.clientHeight - h - 8)) + "px";
+}
+const under = (b) => { const r = b.getBoundingClientRect(), a = app.getBoundingClientRect(); return [r.left - a.left, r.bottom - a.top + 4]; };
+const mi = (a, i, l, x = "", k = "") => `<button class="mi ${x}" type="button" role="menuitem" data-a="${a}">${ic(i, 17)}<span>${esc(l)}</span>${k ? `<span class="k">${k}</span>` : ""}</button>`;
+const colorGrid = (n) => `<div class="cg" role="radiogroup" aria-label="${t("note_color")}">${CN.map((_, i) => `<button type="button" role="radio" data-a="setcolor" data-v="${i}" aria-checked="${n.color === i}"><i style="background:var(--nc${i})">${ic("CheckBold", 15)}</i>${cname(i)}</button>`).join("")}</div>`;
+let ctx = null;
+function noteMenu(n, x, y) {
+  ctx = n.id;
+  if (n.deleted) return menu(mi("restore", "Restore", t("restore")) + mi("forever", "Delete", t("delete_forever"), "red"), x, y);
+  menu(`<div class="mt">${esc(title(n))}</div>${S.colors ? colorGrid(n) + '<div class="ms"></div>' : ""}${mi("pin", n.pinned ? "PushPin" : "PushPinOutline", t(n.pinned ? "unpin" : "pin"))}${S.me && !n.locked ? mi("toggleprio", n.prio ? "StarFilled" : "Star", t(n.prio ? "remove_from_priority" : "add_to_priority")) : ""}${mi("move", "MoveToFolder", t("move"))}${mi("labels", "Tag", t("labels"))}${mi("lock", n.locked ? "Unlock" : "Lock", t(n.locked ? "unlock" : "lock_note"))}<div class="ms"></div>${mi("delete", "Delete", t("delete"), "red")}`, x, y);
+}
+const folderMenu = (id, x, y) => { ctx = id; menu(`<div class="mt">${esc(fname(folder(id)))}</div>${mi("renamefolder", "Pencil", t("rename"))}${id !== 1 ? mi("delfolder", "Delete", t("delete_folder"), "red") : ""}`, x, y); };
+const labelMenu = (id, x, y) => { ctx = id; menu(`<div class="mt">${esc(S.labels.find((l) => l.id === id).name)}</div>${mi("renamelabel", "Pencil", t("rename"))}${mi("dellabel", "Delete", t("delete"), "red")}`, x, y); };
+
+function closeDlg() { ov.innerHTML = ""; dlg = null; }
+function dialog({ h, p = "", body = "", acts, sticky, submit }) {
+  closeMenu(); dlg = { acts, sticky, submit };
+  ov.innerHTML = `<div class="dlg"><form class="dc" role="dialog" aria-modal="true" aria-label="${esc(h)}"><div class="in"><h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ""}${body}</div>${acts.length ? `<div class="ac">${acts.map((a, i) => `<button class="btn${a.pri ? " pri" : ""}${a.red ? " dan" : ""}" type="${a.submit ? "submit" : "button"}" data-a="dlg" data-id="${i}">${esc(a.l)}</button>`).join("")}</div>` : ""}</form></div>`;
+  if (S.booted) ($("input", ov) || $(".ac .btn:last-child", ov) || $("button", ov))?.focus({ preventScroll: true });
+}
+const cancel = () => ({ l: t("cancel") });
+const confirm = (h, p, l, f, red = true) => dialog({ h, p, acts: [cancel(), { l, red, pri: !red, f }] });
+function nameDialog({ h, ok, val = "", ph, err, done }) {
+  const go = () => { const v = $("input", ov).value.trim(); if (!v || err?.(v)) return false; closeDlg(); done(v); };
+  dialog({ h, body: `<div><input type="text" id="name-in" aria-label="${esc(ph)}" placeholder="${esc(ph)}" value="${esc(val)}" maxlength="60" autocomplete="off"><div class="err" role="alert"></div></div>`, acts: [cancel(), { l: ok, pri: true, submit: true }], submit: go });
+  const i = $("input", ov), chk = () => { const e = i.value.trim() && err?.(i.value.trim()); $(".err", ov).textContent = e || ""; i.classList.toggle("bad", !!e); $('[type="submit"]', ov).disabled = !i.value.trim() || !!e; }; i.addEventListener("input", chk); chk(); if (S.booted) i.select();
+}
+const labelErr = (except) => (v) => S.labels.some((l) => l.id !== except && l.name.toLowerCase() === v.toLowerCase()) ? t("label_exists", v) : "";
+const nextId = (a) => Math.max(0, ...a.map((x) => x.id)) + 1;
+const newFolder = () => nameDialog({ h: t("new_folder"), ok: t("create"), ph: t("folder_name"), done: (v) => { S.folders.push({ id: nextId(S.folders), name: v }); touched(); render(); } });
+const newLabel = (then) => nameDialog({ h: t("new_label"), ok: t("create"), ph: t("label_name"), err: labelErr(), done: (v) => { const l = { id: nextId(S.labels), name: v }; S.labels.push(l); S.open.labels = true; touched(); render(); then?.(l.id); } });
+function labelPicker(id) {
+  const n = byId(id); dialog({ h: t("labels"), body: `${S.labels.length ? "" : `<p class="sec">${t("no_labels_yet")}</p>`}<div class="box">${[...S.labels].sort((a, b) => a.name.localeCompare(b.name)).map((l) => `<button class="mi" type="button" role="checkbox" aria-checked="${n.labels.includes(l.id)}" data-a="togglelabel" data-id="${l.id}">${ic("Tag", 16)}<span>${esc(l.name)}</span>${n.labels.includes(l.id) ? `<span class="tick">${ic("Check", 17)}</span>` : ""}</button>`).join("")}<button class="mi" type="button" data-a="picknew" style="color:var(--accent)">${ic("Plus", 16)}<span>${t("new_label")}</span></button></div>`, acts: [{ l: t("done"), pri: true }] }); dlg.note = id;
+}
+function moveDialog(id) { const n = byId(id); dialog({ h: t("move_to"), body: `<div class="box">${S.folders.map((f) => `<button class="mi" type="button" data-a="moveto" data-id="${f.id}"${f.id === n.folder ? " disabled" : ""}>${ic("Folder", 17)}<span${f.id === n.folder ? ' class="sec"' : ""}>${esc(fname(f))}</span>${f.id === n.folder ? `<span class="tick">${ic("Check", 16)}</span>` : ""}</button>`).join("")}</div>`, acts: [cancel()] }); dlg.note = id; }
+function moveNote(id, f) { byId(id).folder = f; touched(); render(); }
+function toast(msg, act, f) { clearTimeout(toastT); $("#tst").innerHTML = `<div class="toast"><span>${esc(msg)}</span>${act ? `<button type="button" data-a="toast">${esc(act)}</button>` : ""}</div>`; toast.f = f; if (!frozen) toastT = setTimeout(() => { $("#tst").innerHTML = ""; }, 6000); }
+
+let P = null;
+function pin(mode, done, o = {}) {
+  closeMenu(); closeDlg(); P = { mode, done, step: 0, val: "", first: "", msg: "", ok: "", ...o };
+  P.steps = { unlock: ["current"], remove: ["current"], create: ["new", "confirm"], reset: ["new", "confirm"], change: ["current", "new", "confirm"] }[mode]; drawPin();
+}
+function drawPin() {
+  const st = P.steps[P.step], out = st === "current" && !S.tries;
+  const h = st === "new" ? t("new_pin") : st === "confirm" ? t("confirm_pin") : P.mode === "unlock" ? t("locked_notes") : t("current_pin");
+  const sub = st === "new" ? t("new_pin_sub") : st === "confirm" ? t("confirm_pin_sub") : t({ unlock: "enter_pin_to_see", change: "current_pin_change_sub", remove: "current_pin_remove_sub" }[P.mode]);
+  const top = P.title || { change: t("change_pin"), remove: t("remove_pin"), create: t("set_up_pin") }[P.mode] || "", msg = out ? t("out_of_tries") : P.msg;
+  ov.innerHTML = `<div class="pin" role="dialog" aria-modal="true" aria-label="${esc(h)}"><div class="ph"><button class="ib" type="button" data-a="pinx" aria-label="${t("close")}">${ic("Close")}</button><b>${esc(top)}</b></div>
+    ${P.steps.length > 1 ? `<div class="st">${P.steps.map((s, i) => `<span class="${i <= P.step ? "on" : ""}">${t({ current: "step_current", new: P.mode === "change" ? "step_new" : "step_create", confirm: "step_confirm" }[s])}</span>`).join("")}</div>` : ""}<div class="bg">${ic(st === "current" ? "Lock" : "Key", 28)}</div><h2>${h}</h2><p>${sub}</p>
+    <label class="${P.bad ? "bad" : ""}${out ? " out" : ""}"><input id="pin-in" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="${t("type_pin")}"${out ? " disabled" : ""}>${[0, 1, 2, 3].map((i) => `<i class="${i < P.val.length || (P.bad && !P.val) ? "f" : ""} ${i === P.val.length ? "cur" : ""}"></i>`).join("")}</label>
+    <div class="m${!msg && P.ok ? " ok" : ""}" role="alert">${out ? ic("Lock", 15) : ""}${esc(msg || P.ok)}</div>${st === "current" ? `<button class="fg" type="button" data-a="forgot">${t("forgot_pin")}</button>` : ""}</div>`;
+  const i = $("#pin-in"); i.value = P.val; if (S.booted) i.focus({ preventScroll: true });
+}
+function pinTyped(v) {
+  P.val = v.replace(/\D/g, "").slice(0, 4); P.bad = false; P.msg = ""; if (P.val.length < 4) return drawPin();
+  const st = P.steps[P.step], next = () => { P.step++; P.val = ""; drawPin(); };
+  if (st === "current") { if (P.val !== S.pin) { S.tries = Math.max(0, S.tries - 1); P.val = ""; P.bad = true; P.msg = S.tries ? tn("wrong_pin", S.tries) : ""; return drawPin(); } S.tries = 5; if (P.steps.length > 1) return next(); return endPin(); }
+  if (st === "new") { P.first = P.val; return next(); }
+  if (P.val !== P.first) { P.step = P.steps.indexOf("new"); P.val = ""; P.first = ""; P.bad = true; P.msg = t("pins_no_match"); return drawPin(); }
+  S.pin = P.val; S.vault = true; S.tries = 5; endPin();
+}
+function endPin() { const f = P.done; P = null; ov.innerHTML = ""; f?.(); }
+function hello(done) { dialog({ h: t("verify_title"), body: `<div class="hello">${ic("Fingerprint", 44)}<p>${t("verify_subtitle")}</p></div>`, acts: [cancel(), { l: t("use_hello"), pri: true, f: done }] }); }
+const openVault = (f) => S.pin ? pin("unlock", f, { title: t("drive_section") }) : hello(f);
+function openLocked() { const go = () => { S.view = { t: "locked" }; S.sel = null; S.pane = "list"; S.chip = 0; closeSearch(); render(); }; if (S.pin) pin("unlock", go); else if (S.vault) hello(go); else go(); }
+
+/* ---------- actions ---------- */
+function go(v, chip = 0) { leave(); S.view = v; closeSearch(); S.chip = chip; S.pane = "list"; app.classList.remove("nav"); if (v.t !== "settings" && app.clientWidth >= 640) S.sel = (sections(scope().filter((n) => !chip || n.color === chip))[0]?.notes[0] || scope()[0])?.id ?? null; if (v.t === "deleted") S.sel = scope()[0]?.id ?? null; render(); lb.scrollTop = 0; }
+function leave() { drawDone(); const n = byId(S.sel); if (n && !n.deleted && blank(n)) S.notes = S.notes.filter((x) => x !== n); }
+function openNote(id) { if (S.sel !== id) leave(); S.sel = id; S.pane = "note"; tool.on = null; sidebar(); shell(); editor(); list(); }
+function newNote() { leave(); const v = S.view.t === "list" ? S.view : {}; if (S.view.t !== "list") S.view = { t: "list" }; S.chip = 0; closeSearch(); const now = Date.now(), n = { id: S.next++, folder: v.folder || 1, html: ln("") + ln("") + ln("") + ln(""), edited: now, created: now, color: 0, labels: v.label ? [v.label] : [], prio: !!v.prio }; S.notes.push(n); S.sel = n.id; S.pane = "note"; app.classList.remove("nav"); render(); if (S.booted) { ed.focus({ preventScroll: true }); caret(ed.firstElementChild); } lb.scrollTop = 0; }
+function render() { shell(); sidebar(); list(); if (S.view.t !== "settings") editor(); }
+function sync(ok = true) { S.sync = "syncing"; sidebar(); later(() => { S.sync = ok ? "synced" : "failed"; if (ok) { S.lastSync = Date.now(); S.waiting = false; } sidebar(); if (S.view.t === "settings") settings(); if (ok) later(() => { S.sync = "idle"; sidebar(); }, 2000); }, 1100); }
+const CODE = "7KQM-2XWP-H9TR-4DVN-C8FJ-6YLB";
+function showKey(then) { dialog({ h: t("recovery_key_title"), p: t("recovery_key_message"), body: `<div class="key">${CODE}</div>`, sticky: true, acts: [{ l: t("copy"), keep: true, f: () => copy(CODE) }, { l: t("recovery_key_saved"), pri: true, f: then }] }); }
+function copy(s) { const ok = () => toast(t("copied")); navigator.clipboard?.writeText(s).then(ok, () => { const k = $(".key", ov); if (k) { const r = document.createRange(); r.selectNodeContents(k); getSelection().removeAllRanges(); getSelection().addRange(r); } }); }
+function backUp(which, msg) {
+  const run = () => { S.drive.busy = which; render(); later(() => { const D = S.drive, now = Date.now(); D.busy = null; D.paused = false; if (which === "all") D.last = now; D.lastLocked = now; const dirty = D.lockedDirty; D.lockedDirty = false; render(); toast(msg || t(which === "locked" ? "drive_locked_backed_up" : dirty ? "drive_backed_up" : "drive_backed_up_locked_same")); }, 1400); };
+  if (!S.drive.key && S.notes.some((n) => n.locked)) dialog({ h: t("recovery_key_intro_title"), p: t("recovery_key_intro_message"), acts: [cancel(), { l: t("drive_continue"), pri: true, f: () => openVault(() => showKey(() => { S.drive.key = true; run(); })) }] }); else run();
+}
+const restoreDone = () => { S.drive.busy = "all"; render(); later(() => { S.drive.busy = null; render(); toast(t("drive_restored", 4, 2)); }, 1200); };
+const askReplace = () => confirm(t("replace_title"), t("replace_message"), t("restore_replace"), restoreDone);
+const askRestore = () => dialog({ h: t("restore_title"), p: t("restore_message"), acts: [cancel(), { l: t("restore_replace"), red: true, f: askReplace }, { l: t("restore_merge"), pri: true, f: restoreDone }] });
+function enterKey(wrong) { const go = () => { if ($("input", ov).value.toUpperCase().replace(/[^A-Z0-9]/g, "") !== CODE.replace(/-/g, "")) { const v = $("input", ov).value; enterKey(true); $("input", ov).value = v; return; } closeDlg(); toast(t("drive_key_adopted")); }; dialog({ h: t("enter_recovery_key_title"), p: t("enter_recovery_key_message"), body: `<div><input class="mono${wrong ? " bad" : ""}" type="text" id="key-in" autocomplete="off" aria-label="${t("recovery_key_title")}" placeholder="${t("recovery_key_hint")}"><div class="err" role="alert">${wrong ? t("recovery_key_wrong") : ""}</div></div>`, acts: [cancel(), { l: t("drive_continue"), pri: true, submit: true }], submit: go }); }
+function lockNote(id) {
+  const n = byId(id), set = (v) => { n.locked = v; S.drive.lockedDirty = true; touched(); if (S.sel === id) { S.sel = null; S.pane = "list"; } render(); };
+  if (n.locked) { set(false); toast(t("note_unlocked", fname(folder(n.folder))), t("undo"), () => set(true)); }
+  else if (S.vault) { set(true); toast(t("note_locked_hidden"), t("undo"), () => set(false)); }
+  else pin("create", () => { set(true); toast(t("note_locked_hidden")); }, { title: t("lock_note") });
+}
+function share(n) { const s = textLines(n).join("\n"); dialog({ h: t("share_with", title(n)), body: `<div class="box"><button class="mi" type="button" data-a="copytext">${ic("Compose", 17)}<span>${t("copy_text")}</span></button><button class="mi" type="button" data-a="sharego">${ic("Share", 17)}<span>${t("nearby")}</span></button><button class="mi" type="button" data-a="sharego">${ic("Compose", 17)}<span>${t("mail")}</span></button></div>`, acts: [cancel()] }); dlg.text = s; }
+let hsv = [282, .62, .74];
+const hex = ([h, s, v]) => "#" + [5, 3, 1].map((n) => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0"); }).join("");
+function customColor(at) {
+  menu(`<div class="cp"><div class="r" style="font-weight:600"><button class="ib" type="button" data-a="tc-back" aria-label="${t("back")}">${ic("Back", 16)}</button>${t("text_color_custom")}</div><div class="sq"><i></i></div><input type="range" id="hue" min="0" max="359" value="${hsv[0]}" aria-label="${t("hue")}"><div class="r"><b>Aa</b><button class="btn pri" type="button" data-a="tc-done">${t("done")}</button></div></div>`, ...at);
+  const sq = $(".sq", menuEl), up = () => { sq.style.setProperty("--h", hsv[0]); $("i", sq).style.cssText = `left:${hsv[1] * 100}%;top:${(1 - hsv[2]) * 100}%;background:${hex(hsv)}`; $("b", menuEl).style.color = hex(hsv); }; up();
+  const mv = (e) => { const b = sq.getBoundingClientRect(); hsv[1] = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); hsv[2] = 1 - Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)); up(); };
+  sq.onpointerdown = (e) => { sq.setPointerCapture(e.pointerId); mv(e); sq.onpointermove = mv; sq.onpointerup = () => { sq.onpointermove = null; }; }; $("input", menuEl).oninput = (e) => { hsv[0] = +e.target.value; up(); };
+}
+function recolor(c) { if (ed && range) { ed.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(range); } inline("foreColor", c); range = null; formatPanel(); }
+
+const A = {
+  nav: () => app.classList.toggle("nav"), min: () => toast(t("close_note")), max: () => { S.width = base.width = S.width === "wide" ? "mid" : "wide"; shell(); },
+  all: () => go({ t: "list" }), folder: (id) => go({ t: "list", folder: id }), label: (id) => go({ t: "list", label: id }), prio: () => go({ t: "list", prio: true }), color: (id) => go({ t: "list" }, id), deleted: () => go({ t: "deleted" }), settings: () => go({ t: "settings" }),
+  new: newNote, newfolder: newFolder, newlabel: () => newLabel(), sync: () => sync(), open: openNote, back: () => { leave(); S.pane = "list"; render(); }, fold: () => { S.fold = !S.fold; list(); },
+  foldside: (k) => { S.open[k] = !S.open[k]; sidebar(); $(`[data-a="foldside"][data-id="${k}"]`, side)?.focus({ preventScroll: true }); },
+  chipmove: (d) => {
+    const c = $("#chips"), max = c.scrollWidth - c.clientWidth; let to = c.scrollLeft + d * (c.clientWidth - 110);
+    if (to < 60) to = 0; else if (to > max - 60) to = max;
+    c.scrollTo({ left: to, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    clearTimeout(chipT); chipT = setTimeout(() => { if (Math.abs(c.scrollLeft - to) > 1) c.scrollTo({ left: to, behavior: "instant" }); chipNav(); }, 500);
+  },
+  chip: (id) => { S.chip = id; list(); sidebar(); }, search: openSearch, qx: closeSearch, openhit: openHit,
+  untok: () => { S.tok = null; S.step = null; S.q = ""; q.focus(); results(); }, stepfolder: () => { S.step = "folder"; S.q = ""; q.focus(); results(); }, stepcolor: () => { S.step = "color"; S.q = ""; q.focus(); results(); },
+  tokfolder: (id) => { S.tok = { t: "folder", v: id }; S.step = null; S.q = ""; q.focus(); results(); }, tokcolor: (id) => { S.tok = { t: "color", v: id }; S.step = null; S.q = ""; q.focus(); results(); }, toklabels: () => { S.tok = { t: "labels" }; q.focus(); results(); },
+  undo: () => travel(-1), redo: () => travel(1), end: () => ed && caretEnd(), more: (_, b) => { noteMenu(byId(S.sel), ...under(b)); menuEl.dataset.from = "more"; }, fmt: formatPanel,
+  style: setStyle, mark: (c) => inline(c), tc: (i) => inline("foreColor", "#01010" + i), "tc-custom": () => { range = curRange()?.cloneRange(); customColor([menuEl.offsetLeft, menuEl.offsetTop]); }, "tc-back": formatPanel, "tc-done": () => recolor(hex(hsv)),
+  "li-bullet": () => toggleLine("li-bullet"), "li-dash": () => toggleLine("li-dash"), "li-num": () => toggleLine("li-num"), ck: () => toggleLine("ck"), q: () => toggleLine("q"), indent: () => indent(1), outdent: () => indent(-1),
+  table: () => { const b = insertBlock(table([["", ""], ["", ""]])); if (b) { changed("block"); $("td", b).focus(); } }, draw: () => { const b = insertBlock(drawing([])); if (b) { drawTools(b); paint(b); changed("block"); } },
+  addrow: (_, b) => addRow(b.closest(".tbl")), addcol: (_, b) => addCol(b.closest(".tbl")), deltable: (_, b) => removeBlock(b.closest(".tbl"), "table_deleted"), dt: (k) => { tool.t = k; drawTools(tool.on); }, ink: (k) => { tool.ink = k; if (tool.t === "eraser") tool.t = "pen"; drawTools(tool.on); },
+  unstroke: () => { const b = tool.on, s = strokes(b); s.pop(); b.dataset.s = JSON.stringify(s); paint(b); drawTools(b); changed("draw"); }, deldraw: () => removeBlock(tool.on, "drawing_deleted"), drawdone: drawDone,
+  setcolor: (_, b) => { const n = byId(ctx); n.color = +b.dataset.v; touched(); $$(".cg button", menuEl).forEach((x) => x.setAttribute("aria-checked", x === b)); list(); sidebar(); if (S.sel === n.id) editor(); },
+  pin: () => { const n = byId(ctx); closeMenu(); n.pinned = !n.pinned; if (n.pinned) S.fold = false; touched(); render(); if (n.pinned) lb.scrollTop = 0; },
+  toggleprio: () => { const n = byId(ctx), set = (v) => { n.prio = v; touched(); render(); }; closeMenu(); set(!n.prio); toast(t(n.prio ? "priority_added" : "priority_removed"), t("undo"), () => set(!n.prio)); },
+  move: () => moveDialog(ctx), moveto: (f) => { const id = dlg.note; closeDlg(); moveNote(id, f); }, labels: (_, b) => labelPicker(b.closest(".menu") ? ctx : S.sel), togglelabel: (l) => { const n = byId(dlg.note); n.labels = n.labels.includes(l) ? n.labels.filter((x) => x !== l) : [...n.labels, l]; touched(); render(); labelPicker(n.id); },
+  picknew: () => { const id = dlg.note; newLabel((l) => { byId(id).labels.push(l); render(); labelPicker(id); }); }, lock: () => { closeMenu(); lockNote(ctx); }, share: () => share(byId(S.sel)), copytext: () => { const s = dlg.text; closeDlg(); copy(s); }, sharego: closeDlg,
+  delete: (_, b) => { const n = byId(b.closest(".menu") ? ctx : S.sel); closeMenu(); n.deleted = Date.now(); touched(); if (S.sel === n.id) { S.sel = sections(scope())[0]?.notes[0]?.id ?? null; S.pane = "list"; } render(); },
+  restore: (_, b) => { const n = byId(b.closest(".menu") ? ctx : S.sel); closeMenu(); delete n.deleted; if (!folder(n.folder)) n.folder = 1; touched(); after(); }, forever: (_, b) => { const id = b.closest(".menu") ? ctx : S.sel; closeMenu(); S.notes = S.notes.filter((n) => n.id !== id); touched(); after(); },
+  empty: () => confirm(tn("empty_recently_deleted_title", dead().length), t("empty_recently_deleted_message"), t("delete"), () => { S.notes = S.notes.filter((n) => !n.deleted); touched(); after(); }),
+  renamefolder: () => { const f = folder(ctx); nameDialog({ h: t("rename_folder"), ok: t("save"), val: fname(f), ph: t("folder_name"), done: (v) => { f.name = v; touched(); render(); } }); }, delfolder: () => askDelFolder(ctx),
+  renamelabel: () => { const l = S.labels.find((x) => x.id === ctx); nameDialog({ h: t("rename_label"), ok: t("save"), val: l.name, ph: t("label_name"), err: labelErr(l.id), done: (v) => { l.name = v; touched(); render(); } }); }, dellabel: () => askDelLabel(ctx),
+  pickset: (_, b) => pickSetting(b.dataset.k, b), set: (v, b) => { closeMenu(); S[b.dataset.k] = v; if (b.dataset.k === "theme") base.theme = v; if (b.dataset.k === "lang") base.lang = v === "my" ? "my" : "en"; if (b.dataset.k !== "auto") touched(); render(); $("#dd-" + b.dataset.k)?.focus({ preventScroll: true }); }, flip: (k) => { S[k] = !S[k]; if (k === "colors") S.chip = 0; touched(); render(); },
+  signin: () => { S.signing = true; render(); later(() => { S.signing = false; S.me = { name: "Mia Tan", mail: "mia@example.com" }; render(); sync(); }, 1800); }, cancelsign: () => { S.signing = false; render(); }, signout: () => confirm(t("sign_out_title"), t("sign_out_message_sync"), t("sign_out"), () => { S.me = null; render(); }),
+  delacct: () => confirm(t("delete_account_title"), t("delete_account_message"), t("delete"), () => { S.deleting = true; render(); later(() => { S.deleting = false; S.me = null; render(); toast(t("account_deleted")); }, 1300); }),
+  backup: () => backUp("all"), backuplocked: () => backUp("locked"), restoredrive: askRestore, newkey: () => confirm(t("new_recovery_key_title"), t("new_recovery_key_message"), t("drive_continue"), () => openVault(() => showKey(() => toast(t("drive_new_recovery_key_made")))), false),
+  resetkey: () => confirm(t("reset_key_title"), t("reset_key_message"), t("reset_key_confirm"), () => openVault(() => showKey(() => backUp("all", t("drive_backed_up"))))),
+  changepin: () => { const was = S.pin; pin(was ? "change" : "create", () => { render(); toast(t(was ? "pin_changed" : "pin_created")); }); }, removepin: () => confirm(t("remove_pin_title"), t("remove_pin_message"), t("remove"), () => pin("remove", () => { S.pin = ""; render(); toast(t("pin_removed")); })),
+  pinx: () => { P = null; ov.innerHTML = ""; }, forgot: () => { const p = P; P = null; hello(() => pin("reset", () => { p.mode === "unlock" ? pin("unlock", p.done, { ok: t("pin_changed_enter"), title: p.title }) : pin(p.mode, p.done); }, { ok: t("verified_with_phone_lock") })); dlg.sticky = false; dlg.back = p; },
+  dlg: (i) => { const d = dlg, a = d.acts[i]; if (a.submit) return; if (!a.keep) closeDlg(); if (a.f) a.f(); else if (d.back) { P = d.back; drawPin(); } }, toast: () => { const f = toast.f; $("#tst").innerHTML = ""; f?.(); },
+};
+const askDelFolder = (id) => confirm(t("delete_folder_title", fname(folder(id))), t("delete_folder_message"), t("delete"), () => { S.notes.forEach((n) => { if (n.folder === id && !n.locked) { n.deleted ??= Date.now(); } if (n.folder === id) n.folder = 1; }); S.folders = S.folders.filter((f) => f.id !== id); touched(); if (S.view.folder === id) go({ t: "list" }); else { if (byId(S.sel)?.deleted) S.sel = null; render(); } });
+const askDelLabel = (id) => confirm(t("delete_folder_title", S.labels.find((l) => l.id === id).name), t("delete_label_message"), t("delete"), () => { S.labels = S.labels.filter((l) => l.id !== id); S.notes.forEach((n) => { n.labels = n.labels.filter((l) => l !== id); }); touched(); if (S.view.label === id) go({ t: "list" }); else render(); });
+const after = () => { S.pane = "list"; if (!dead().length) return go({ t: "list" }); S.sel = scope()[0]?.id ?? null; render(); };
+
+app.addEventListener("click", (e) => {
+  frozen = false; const b = e.target.closest("[data-a]"); if (menuEl && !menuEl.contains(e.target)) { const same = b && b.dataset.a + (b.dataset.k || "") === menuEl.dataset.from; closeMenu(); if (same) return; }
+  if (!b) { if (e.target.classList.contains("dlg") && !dlg?.sticky) { const p = dlg?.back; closeDlg(); if (p) { P = p; drawPin(); } } return; }
+  if (b.disabled) return; const id = b.dataset.id; A[b.dataset.a]?.(id && /^\d+$/.test(id) && !["set", "tc"].includes(b.dataset.a) ? +id : id, b);
+});
+app.addEventListener("mousedown", (e) => { if (e.target.closest(".menu") && !e.target.closest("input")) e.preventDefault(); });
+app.addEventListener("keydown", (e) => {
+  if (!menuEl?.contains(document.activeElement) || !["ArrowDown", "ArrowUp"].includes(e.key)) return; e.preventDefault();
+  const m = $$(".mi", menuEl); m[(m.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1) + m.length) % m.length]?.focus();
+});
+app.addEventListener("submit", (e) => { e.preventDefault(); dlg?.submit?.(); });
+app.addEventListener("input", (e) => { if (e.target.id === "q") { S.q = q.value; results(); } if (e.target.id === "pin-in") pinTyped(e.target.value); });
+q.addEventListener("keydown", (e) => {
+  if (e.key === "Backspace" && !q.value && (S.tok || S.step)) { const k = S.tok; S.tok = null; S.step = k?.t === "color" ? "color" : k?.t === "folder" ? "folder" : null; results(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pickHit(hi + (e.key === "ArrowDown" ? 1 : -1), true); }
+  else if (e.key === "Enter") { e.preventDefault(); $("#hit-" + hi)?.click(); }
+  else if (e.key === "Tab") e.preventDefault();
+});
+$("#sres").addEventListener("pointermove", (e) => { const h = e.target.closest(".hit"); if (h) { const i = +h.id.slice(4); if (i !== hi) pickHit(i); } });
+$("#sp").addEventListener("mousedown", (e) => { if (e.target.id === "sp") closeSearch(); else if (e.target !== q) e.preventDefault(); });
+app.addEventListener("contextmenu", (e) => {
+  const r = e.target.closest(".row, .card"); if (!r) return; const a = app.getBoundingClientRect(), x = e.clientX - a.left, y = e.clientY - a.top, id = +r.dataset.id;
+  if (r.dataset.a === "all") { e.preventDefault(); openLocked(); } else if (r.dataset.a === "folder") { e.preventDefault(); folderMenu(id, x, y); } else if (r.dataset.a === "label") { e.preventDefault(); labelMenu(id, x, y); } else if (r.dataset.a === "open") { e.preventDefault(); noteMenu(byId(id), x, y); }
+});
+let hold;
+app.addEventListener("touchstart", (e) => { const r = e.target.closest(".row, .card"); if (!r) return; const p = e.touches[0]; hold = setTimeout(() => r.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: p.clientX, clientY: p.clientY })), 550); }, { passive: true });
+["touchend", "touchmove"].forEach((x) => app.addEventListener(x, () => clearTimeout(hold), { passive: true }));
+app.addEventListener("dragstart", (e) => { const c = e.target.closest?.(".card"); if (c) { e.dataTransfer.setData("text/note", c.dataset.id); e.dataTransfer.effectAllowed = "move"; } });
+const dropRow = (e) => e.target.closest?.('.row[data-a="folder"]');
+side.addEventListener("dragover", (e) => { const r = dropRow(e); $$(".drop", side).forEach((x) => x !== r && x.classList.remove("drop")); if (r) { e.preventDefault(); r.classList.add("drop"); } });
+side.addEventListener("dragleave", (e) => { if (!side.contains(e.relatedTarget)) $$(".drop", side).forEach((x) => x.classList.remove("drop")); });
+side.addEventListener("drop", (e) => { const r = dropRow(e), id = +e.dataTransfer.getData("text/note"); if (r && id) { e.preventDefault(); moveNote(id, +r.dataset.id); } });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (menuEl) return closeMenu(); if (P) return A.pinx(); if (dlg) { if (!dlg.sticky) { const p = dlg.back; closeDlg(); if (p) { P = p; drawPin(); } } return; } if (S.searching) return closeSearch(); if (tool.on) return drawDone(); return; }
+  if (!app.contains(document.activeElement)) return; const m = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (dlg && e.key === "Tab") { const f = $$("button, input", ov).filter((x) => !x.disabled), i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0]?.focus(); } return; }
+  if (dlg || P) return;
+  if (m && !e.shiftKey && (k === "k" || k === "f")) { e.preventDefault(); openSearch(); } else if (S.searching) return; else if (m && e.shiftKey && k === "n") { e.preventDefault(); newFolder(); } else if (m && k === "n") { e.preventDefault(); newNote(); } else if (e.key === "F5" && S.me) { e.preventDefault(); sync(); }
+});
+$("#chips").addEventListener("scroll", chipNav, { passive: true });
+new ResizeObserver(() => { fit(); if (S.view.t !== "settings") chipNav(); }).observe(app);
+new MutationObserver(shell).observe(document.documentElement, { attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", shell);
+
+/* ---------- screens ---------- */
+const pick = (s) => S.notes.find((n) => title(n) === s).id, show = (s) => { S.sel = pick(s); S.pane = "note"; render(); };
+const atRow = (sel, dx = 60, dy = 18) => { const r = $(sel, app).getBoundingClientRect(), a = app.getBoundingClientRect(); return [Math.max(8, r.left - a.left + dx), r.top - a.top + dy]; };
+const noteCard = (s) => `.card[data-id="${pick(s)}"]`, setTo = (h) => { S.view = { t: "settings" }; render(); $("#set").scrollTop = 0; if (h) { const el = $$("#set h3, #set [data-a], #set .sr").find((x) => x.textContent.startsWith(h) || x.dataset.a === h); if (el) $("#set").scrollTop = el.getBoundingClientRect().top - $("#set").getBoundingClientRect().top + $("#set").scrollTop - 90; } };
+const search = (o) => { Object.assign(S, o); S.searching = true; S.pane = "list"; render(); results(); };
+const inNote = (f) => { S.booted = true; f(); S.booted = false; };
+const SC = [
+  ["Lists", [
+    ["home", "All Notes", "Folders, notes and the open note sit side by side. On the phone these are three screens.", () => {}],
+    ["folder", "A folder", "Counts sit beside every folder. Drag a note onto a folder to move it.", () => { S.view = { t: "list", folder: 2 }; show("Team offsite"); }],
+    ["foldermenu", "Folder menu", "Right-click a folder to rename or delete it. The Notes folder can only be renamed.", () => folderMenu(2, ...atRow('.row[data-a="folder"][data-id="2"]'))],
+    ["newfolder", "New folder", "", () => newFolder()], ["delfolder", "Delete a folder", "Its notes go to Recently Deleted.", () => askDelFolder(2)],
+    ["pins", "Pinned, folded away", "Click the Pinned header to fold it. The choice holds for every list.", () => { S.fold = true; render(); }],
+    ["sidefold", "Labels and Colors, folded", "Click either heading to fold or open it. A folded section still shows the label or color you’re looking at.", () => { S.open = { labels: false, colors: false }; S.view = { t: "list", label: 2 }; show("Team offsite"); }],
+    ["sideopen", "Colors, opened", "Colors starts folded, because the chips above the list do the same thing.", () => { S.open.colors = true; render(); }],
+    ["color", "Notes by color", "Pick a color in the sidebar or with the chips above the list.", () => { S.chip = 7; show("Team offsite"); }],
+    ["sorttitle", "Sorted by title", "Sorting by title drops the date groups.", () => { S.sort = "title"; render(); }]]],
+  ["Labels", [
+    ["label", "A label’s notes", "Labels are listed in the sidebar, so the phone’s separate Labels screen is gone.", () => { S.view = { t: "list", label: 1 }; show("Q1 planning"); }],
+    ["labelpick", "Label a note", "Open it from the ⋯ menu, by right-clicking the note, or by clicking a label at the top of the note.", () => { show("Team offsite"); labelPicker(S.sel); }],
+    ["newlabel", "Name already used", "", () => { newLabel(); const i = $("input", ov); i.value = "Ideas"; i.dispatchEvent(new Event("input")); }],
+    ["labelmenu", "Label menu", "Right-click a label to rename or delete it.", () => labelMenu(2, ...atRow('.row[data-a="label"][data-id="2"]'))],
+    ["dellabel", "Delete a label", "", () => askDelLabel(2)], ["nolabels", "No labels yet", "", () => { S.labels = []; S.notes.forEach((n) => { n.labels = []; }); render(); }]]],
+  ["Search", [
+    ["suggest", "Suggestions", "Click the search icon beside New Note, or press Ctrl+K or Ctrl+F. Before you type, it shows shortcuts and the notes you edited last.", () => search({})], ["results", "Results", "It looks in titles, note text, folder names and label names. Move with the arrow keys and press Enter to open. Locked notes never show.", () => search({ q: "plan" })], ["jump", "Jump to a folder or label", "", () => search({ q: "work" })],
+    ["fromfolder", "Opened inside a folder", "The first suggestion searches just that folder.", () => { S.view = { t: "list", folder: 2 }; S.sel = pick("Team offsite"); search({}); }],
+    ["sfolder", "Pick a folder", "Typing here filters folder names.", () => search({ step: "folder" })], ["infolder", "Search in one folder", "", () => search({ tok: { t: "folder", v: 2 }, q: "the" })],
+    ["slabels", "Notes with labels", "Typing also finds notes by label name.", () => search({ tok: { t: "labels" } })], ["scolor", "Pick a color", "", () => search({ step: "color" })],
+    ["incolor", "Search in one color", "", () => search({ tok: { t: "color", v: 7 } })], ["nores", "No results", "", () => search({ q: "umbrella" })]]],
+  ["Writing", [
+    ["menu", "Note menu", "Right-click a note for its color, pin, priority, folder, labels, lock and delete.", () => noteMenu(byId(pick("Trip budget")), ...atRow(noteCard("Trip budget"), 150, 16))],
+    ["new", "New note", "It opens on the title line. A note left empty is thrown away.", () => newNote()],
+    ["format", "Formatting", "Aa opens the phone’s format panel under the button. It stays open while you try things, and closes when you click elsewhere.", () => { show("Team offsite"); inNote(() => { const l = ed.children[4]; caret(l, true); toolbar(); formatPanel(); }); }],
+    ["textcolor", "Text color", "The bottom row of the Aa panel. A color applies to the selection, or to the whole line when nothing is selected.", () => { show("Team offsite"); inNote(() => { const l = ed.children[9]; getSelection().selectAllChildren(l.firstChild); formatPanel(); }); }],
+    ["custom", "Custom text color", "", () => { show("Team offsite"); inNote(() => { const l = ed.children[4]; caret(l, true); toolbar(); formatPanel(); A["tc-custom"](); }); }],
+    ["checklist", "Checklist", "Click a box to tick it. Enter adds an item, and Enter on an empty item ends the list.", () => show("Grocery run")],
+    ["table", "Table", "Tab moves to the next cell and adds a row at the end. Enter moves down.", () => { show("Trip budget"); tableTools($(".tbl", ed)); }],
+    ["sum", "Sums", "Type a sum ending in = and the answer appears. Space types it in.", () => { show("Trip budget"); inNote(() => { ed.focus({ preventScroll: true }); caret(ed.lastElementChild, true); calc(); }); }],
+    ["draw", "Drawing", "Pen, marker and eraser in four inks, with a mouse, pen or finger.", () => { show("Shelf sketch"); drawTools($(".drw", ed)); }],
+    ["link", "Links", "Web addresses become links by themselves. Ctrl+click opens one, so a plain click can place the cursor.", () => show("Weekend trip")],
+    ["notecolor", "Note color", "Pick it from the ⋯ menu, or by right-clicking the note. It fills the bar above the note and the stripe in the list.", () => { show("Weekend trip"); A.more(0, $('[data-a="more"]', note)); }],
+    ["move", "Move a note", "", () => moveDialog(pick("Trip budget"))], ["share", "Share", "The real app would open the Windows share window with the note’s text.", () => { show("Grocery run"); share(byId(S.sel)); }],
+    ["ruled", "Lines under text", "", () => { S.ruled = true; show("Book club"); }], ["large", "Large note text", "", () => { S.size = "large"; show("Team offsite"); }], ["small", "Small note text", "", () => { S.size = "small"; show("Team offsite"); }],
+    ["nocolors", "Note colors off", "Notes keep their colors for when this is turned back on.", () => { S.colors = false; render(); }]]],
+  ["Locked notes", [
+    ["lockfirst", "First lock sets a PIN", "Lock note asks for a new PIN if there isn’t one yet.", () => { S.pin = ""; S.vault = false; S.notes = S.notes.filter((n) => !n.locked); render(); lockNote(pick("Wi-Fi password")); }],
+    ["locked", "Enter the PIN", "Right-click All Notes to get here. The PIN in this mockup is 1234.", () => openLocked()],
+    ["wrongpin", "Wrong PIN", "", () => { S.tries = 3; openLocked(); P.bad = true; P.msg = tn("wrong_pin", 3); drawPin(); }], ["outpin", "Too many tries", "", () => { S.tries = 0; openLocked(); }],
+    ["hello", "Forgot PIN", "Windows Hello takes the place of the phone’s fingerprint or screen lock.", () => { openLocked(); A.forgot(); }],
+    ["vault", "Locked notes list", "It locks again when you leave.", () => { S.view = { t: "locked" }; show("Passport numbers"); }],
+    ["justlocked", "Just locked", "", () => { S.sel = null; const n = byId(pick("Wi-Fi password")); n.locked = true; render(); toast(t("note_locked_hidden"), t("undo"), () => { n.locked = false; render(); }); }],
+    ["changepin", "Change PIN", "", () => { setTo(t("locked_notes")); A.changepin(); }], ["removepin", "Remove PIN", "", () => { setTo(t("locked_notes")); A.removepin(); }]]],
+  ["Recently Deleted", [["deleted", "Recently Deleted", "Notes can be read here before you restore them. The phone only shows their titles.", () => { S.view = { t: "deleted" }; show("Old shopping list"); }], ["empty", "Empty it", "", () => { S.view = { t: "deleted" }; show("Old shopping list"); A.empty(); }]]],
+  ["Sync", [
+    ["prio", "Priority sync", "These notes reach the server first. The row shows only while signed in.", () => { S.view = { t: "list", prio: true }; show("Q1 planning"); }],
+    ["prioempty", "Priority sync, empty", "", () => { S.notes.forEach((n) => { n.prio = false; }); S.view = { t: "list", prio: true }; S.sel = null; render(); }],
+    ["syncing", "Syncing", "Sync status sits at the foot of the sidebar. It runs on open, on close, and with F5 or the round arrow.", () => { S.sync = "syncing"; render(); }],
+    ["synced", "Synced", "", () => { S.sync = "synced"; render(); }], ["syncfail", "Couldn’t sync", "", () => { S.sync = "failed"; render(); }], ["waiting", "Changes waiting", "", () => { S.waiting = true; setTo(); }]]],
+  ["Account and settings", [
+    ["settings", "Settings", "Every phone setting is here, in fewer groups. Each choice is one row: its name on the left, the current value on the right.", () => setTo()], ["signedout", "Signed out", "Everything except sync and Google Drive backup works.", () => { S.me = null; setTo(); }],
+    ["signing", "Signing in", "Google sign-in opens in the browser.", () => { S.me = null; S.signing = true; setTo(); }], ["signout", "Sign out", "", () => { setTo(); A.signout(); }],
+    ["delacct", "Delete account", "", () => { setTo("delacct"); A.delacct(); }], ["delbusy", "Deleting the account", "", () => { S.deleting = true; setTo("delacct"); }],
+    ["delfail", "Couldn’t delete the account", "", () => { setTo("delacct"); toast(t("delete_account_failed"), t("retry"), () => A.delacct()); }], ["appearance", "Theme, language, sorting", "", () => setTo(t("appearance"))], ["pickset", "Choosing a setting", "Click a value to see the choices. The current one has a tick.", () => { setTo(t("appearance")); pickSetting("theme", $("#dd-theme")); }], ["editorset", "Text size and editor", "", () => { setTo(t("text_size")); pickSetting("size", $("#dd-size")); }]]],
+  ["Google Drive backup", [
+    ["dbusy", "Backing up", "", () => { S.drive.busy = "all"; setTo(); }], ["ddone", "Backed up", "", () => { S.drive.last = S.drive.lastLocked = Date.now(); setTo(); toast(t("drive_backed_up_locked_same")); }],
+    ["dmerged", "Merged from other devices", "", () => { S.drive.last = S.drive.lastLocked = Date.now(); setTo(); toast(t("drive_backed_up_merged_conflicts", 3, 2, 1)); }], ["dlocked", "Locked notes only", "", () => { S.drive.lockedDirty = true; S.drive.busy = "locked"; setTo(); }],
+    ["dpaused", "Automatic backup paused", "", () => { S.drive.paused = true; setTo(t("auto_backup")); }], ["dintro", "Make a recovery key", "The first backup with locked notes asks for this.", () => { S.drive.key = false; setTo(); A.backup(); }],
+    ["dkey", "Your recovery key", "Shown once. Only the buttons close it. The real app also hides it from screenshots and clears it from the clipboard.", () => { setTo(); showKey(); }], ["denter", "Enter a recovery key", "", () => { setTo(); enterKey(); }], ["dwrong", "Wrong recovery key", "", () => { setTo(); enterKey(true); $("input", ov).value = "7KQM-2XWP-H9TR-4DVN-C8FJ-0000"; }],
+    ["dnew", "New recovery key", "", () => { setTo(); A.newkey(); }], ["dreset", "Reset the locked-notes key", "", () => { setTo(); A.resetkey(); }], ["drestore", "Restore", "", () => { setTo(); askRestore(); }], ["dreplace", "Replace this PC’s notes", "", () => { setTo(); askReplace(); }],
+    ["drestored", "Restored", "", () => { setTo(); toast(t("drive_restored_conflicts", 4, 2, 1)); }], ["doffline", "Can’t reach Drive", "", () => { setTo(); toast(t("drive_offline")); }]]],
+  ["Look", [
+    ["dark", "Dark theme", "", () => { S.theme = "dark"; show("Team offsite"); }], ["burmese", "Burmese", "The Android app’s translations.", () => { S.lang = "my"; render(); }],
+    ["mid", "Medium window", "The sidebar tucks behind the menu button.", () => { S.width = "mid"; render(); app.classList.add("nav"); }], ["slim", "Narrow window", "One pane at a time, like the phone. Handy when snapped to the side of the screen.", () => { S.width = "slim"; S.pane = "list"; render(); }]]],
+];
+const flat = SC.flatMap(([g, xs]) => xs.map((x) => ({ g, id: x[0], n: x[1], c: x[2], f: x[3] })));
+function scene(id, jump) {
+  const x = flat.find((s) => s.id === id) || flat[0]; sceneId = x.id; timers.forEach(clearTimeout); timers = []; clearTimeout(toastT); closeMenu(); closeDlg(); $("#sp").hidden = true; P = null; H = {}; tool.on = null; $("#tst").innerHTML = ""; app.classList.remove("nav"); getSelection().removeAllRanges(); document.activeElement?.closest?.("#app") && document.activeElement.blur();
+  S = fresh(); frozen = true; render(); lb.scrollTop = 0; $("#set").scrollTop = 0; x.f(); S.booted = true;
+  $("#scene").value = x.id; $("#cap").innerHTML = `<b>${x.n}.</b> ${x.c}`; $$("#map button").forEach((b) => b.setAttribute("aria-current", b.dataset.s === x.id));
+  if (jump) $(".stage").scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+$("#scene").innerHTML = SC.map(([g, xs]) => `<optgroup label="${g}">${xs.map((x) => `<option value="${x[0]}">${x[1]}</option>`).join("")}</optgroup>`).join("");
+$("#map").innerHTML = SC.map(([g, xs]) => `<div class="mg"><h3>${g}</h3>${xs.map((x) => `<button type="button" data-s="${x[0]}">${x[1]}</button>`).join("")}</div>`).join("");
+$("#diff").innerHTML = [["Long-press a note, folder or label", "Right-click it"], ["Long-press All Notes for locked notes", "Right-click All Notes"], ["Aa panel and floating toolbar", "One bar above the note, with the format panel under Aa"], ["Note color, labels and delete in the editor’s top bar", "In the ⋯ menu"], ["Pull down to sync", "F5, or the arrow at the foot of the sidebar"], ["Tap a link to open it", "Ctrl+click"], ["Fingerprint or screen lock", "Windows Hello"], ["Google account picker", "Sign-in in the browser"], ["Automatic backup on Wi-Fi, timed by Android", "On unmetered networks, while the app is running"], ["PIN keypad", "Type the PIN on the keyboard"], ["Search field at the bottom of every list", "One search popup for all notes, from the icon beside New Note"], ["Labels screen", "Labels listed in the sidebar"], ["Lines 44 px apart in notes", "Lines 34 px apart, to fit more on a wide screen"]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+$("#scene").onchange = (e) => scene(e.target.value); $("#map").onclick = (e) => e.target.dataset.s && scene(e.target.dataset.s, true);
+const stepBy = (d) => scene(flat[(flat.findIndex((s) => s.id === sceneId) + d + flat.length) % flat.length].id); $("#prev").onclick = () => stepBy(-1); $("#next").onclick = () => stepBy(1);
+const pref = (k) => (e) => { const v = e.target.dataset.p; if (!v) return; base[k] = v; S[k] = v; closeMenu(); render(); if (P) drawPin(); }; $("#p-theme").onclick = pref("theme"); $("#p-lang").onclick = pref("lang"); $("#p-width").onclick = pref("width");
+scene("home");
+})();
+</script>
