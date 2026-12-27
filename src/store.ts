@@ -211,12 +211,12 @@ export const setColorFilter = (color: number) => set({ color });
 
 export async function newNote() {
   if (!(await leave())) return;
-  const view: View = get().view.t === "list" ? get().view : { t: "list" };
+  const current = get().view;
+  const view: Extract<View, { t: "list" }> = current.t === "list" ? current : { t: "list" };
   const now = Date.now();
-  const at = view.t === "list" ? view : {};
   const draft: Note = {
-    id: DRAFT_ID, folderId: at.folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
-    pinned: false, deletedAt: null, color: 0, priority: false, labels: at.label ? [at.label] : [],
+    id: DRAFT_ID, folderId: view.folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
+    pinned: false, deletedAt: null, color: 0, priority: false, labels: view.label ? [view.label] : [],
   };
   set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false });
 }

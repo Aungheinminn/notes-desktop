@@ -25,8 +25,10 @@ jobs:
       # Nothing is installed on the development machine, so lockfiles are made here and committed from the artifact.
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run build
-      - run: npm test
-      - run: cargo test -p notenest-core
+      - if: ${{ !cancelled() }}
+        run: npm test
+      - if: ${{ !cancelled() }}
+        run: cargo test -p notenest-core
         working-directory: src-tauri
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
