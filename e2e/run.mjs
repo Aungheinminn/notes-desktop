@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { startServer } from "./server.mjs";
 
 const exe = process.env.NOTENEST_EXE;
 assert(exe, "NOTENEST_EXE must point at the installed app");
@@ -16,6 +17,7 @@ const data = mkdtempSync(join(tmpdir(), "notenest-"));
 /** Opened by the policy that windows.yml sets. */
 const PORT = 9333;
 const DAY = 86_400_000;
+const server = await startServer();
 
 /** What the desktop and the app's processes look like, for when its window can't be reached. */
 function diagnose(app, stderr) {
@@ -35,7 +37,7 @@ function diagnose(app, stderr) {
 
 async function launch() {
   const app = spawn(exe, [], {
-    env: { ...process.env, NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
+    env: { ...process.env, NOTENEST_DATA_DIR: data, NOTENEST_TEST_SERVER: server.url, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
   });
   let stderr = "";
   app.stderr.on("data", (d) => { stderr += d; });
@@ -117,7 +119,73 @@ const shot = async (page, name) => {
   await wait(250);
   await page.screenshot({ path: join(out, `${String(++step).padStart(2, "0")}-${name}.png`) });
 };
+/** Waits for something that happens outside the window. */
+const until = async (what, test) => {
+  for (let tries = 0; tries < 60; tries++) {
+    if (test()) return;
+    await wait(250);
+  }
+  throw new Error(`never happened: ${what}`);
+};
 const check = (name) => console.log("ok  ", name);
+
+async function signInAndSync(page) {
+  const row = (name) => page.locator(".row", { hasText: name });
+  const setting = (name) => page.locator(".set").getByRole("button", { name });
+  const card = (name) => page.locator(".card", { hasText: name });
+  assert.equal(await row("Priority sync").count(), 0);
+
+  await row("Settings").click();
+  await setting("Sign in with Google").click();
+  await page.locator(".set").getByText("mia@example.com").waitFor({ timeout: 60_000 });
+  assert.equal(server.state.requests.length, 0);
+  await shot(page, "signed-in");
+  await setting("Request access").click();
+  await page.getByText("Request sent").waitFor({ timeout: 60_000 });
+  assert.equal(server.state.browserVisits, 2);
+  await shot(page, "sync-requested");
+  check("signing in with Google through the browser, and asking for sync");
+
+  server.state.access = "approved";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await row("Priority sync").waitFor();
+  await until("the first sync", () => server.note("Shopping") && server.note("Weekend trip"));
+  await page.locator(".set").getByText("Last synced: just now").waitFor();
+  assert.equal(server.note("Mango salad"), undefined);
+  assert(server.state.requests.every((r) => !JSON.stringify(r).includes("sealed1") && !JSON.stringify(r).includes("chili")));
+  await shot(page, "sync-on");
+  check("sync starts once approved, and the locked note never leaves the PC");
+
+  await row("All Notes").click();
+  await card("Standup notes").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add to Priority sync" }).click();
+  await row("Priority sync1").click();
+  await card("Standup notes").waitFor();
+  await page.keyboard.press("F5");
+  await until("the priority mark", () => server.note("Standup notes")?.priority === true);
+  await shot(page, "priority-sync");
+  check("Priority sync");
+
+  await card("Standup notes").click();
+  server.change(server.note("Standup notes"), { body: "Standup notes\nMoved to Friday", doc: null });
+  await page.keyboard.press("F5");
+  await page.locator(".ed").getByText("Moved to Friday").waitFor();
+  check("a note changed on another device updates while it is open");
+
+  await page.locator(".ed").getByText("Moved to Friday").click();
+  server.change(server.note("Standup notes"), { body: "Standup notes\nMoved to Monday", doc: null });
+  await page.keyboard.press("End");
+  await page.keyboard.type(", at ten");
+  await page.keyboard.press("F5");
+  await until("both texts to be kept", () => [...server.state.notes.values()].filter((v) => /^Standup notes\nMoved to (Monday|Friday, at ten)$/.test(v.item.body)).length === 2);
+  check("when both change the same note, both texts are kept");
+
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  await card("Gift ideas").click();
+  await page.locator(".ed").getByText("Books").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and a mug");
+}
 
 let app = await launch();
 try {
@@ -318,8 +386,10 @@ try {
   await page.locator(".row", { hasText: "All Notes" }).click();
   await page.locator(".card", { hasText: "Shopping" }).click();
   await shot(page, "after-restart-dark");
+  await signInAndSync(page);
   await quit(app);
-  check("text typed just before closing is still there after a restart, and locked notes open again");
+  await until("the last change to go up", () => server.note("Gift ideas")?.body.includes("and a mug"));
+  check("text typed just before closing is still there after a restart, locked notes open again, and closing sends the last change");
 } catch (e) {
   await app.page.screenshot({ path: join(out, "failed.png") }).catch(() => {});
   console.error("window errors:", app.errors);
