@@ -13,6 +13,7 @@ function useTitle(view: View): string {
   const { folders, labels } = useStore();
   if (view.t === "deleted") return t("recently_deleted");
   if (view.t === "settings") return t("settings");
+  if (view.t === "locked") return t("locked_notes");
   if (view.label) return labels.find((l) => l.id === view.label)?.name ?? "";
   const folder = folders.find((f) => f.id === view.folder);
   return folder ? folderName(folder) : t("all_notes");
@@ -120,7 +121,7 @@ export function NoteList() {
       {!isDeleted && settings.noteColors && <ColorChips />}
       <div className="list-b" ref={body}>
         {isDeleted && <><p className="hint">{t("recently_deleted_hint", RETENTION_DAYS)}</p><div>{notes.map((n) => <DeletedCard key={n.id} note={n} current={session?.noteId === n.id} />)}</div></>}
-        {!isDeleted && !notes.length && <p className="empty">{color && settings.noteColors ? t("no_color_notes", colorName(color)) : t("no_notes")}</p>}
+        {!isDeleted && !notes.length && <p className="empty">{color && settings.noteColors ? t("no_color_notes", colorName(color)) : t(view.t === "locked" ? "no_locked_notes" : "no_notes")}</p>}
         {sections.map((s) => {
           const folded = s.kind === "pinned" && settings.pinnedCollapsed;
           return (

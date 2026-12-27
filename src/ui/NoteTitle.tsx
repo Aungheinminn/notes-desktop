@@ -11,5 +11,6 @@ export function Marked({ text, query, colors = null }: { text: string; query: st
 }
 
 export function NoteTitle({ note, query = "" }: { note: Note; query?: string }) {
-  return <Marked text={noteTitle(note.body) ?? t("new_note")} query={query} colors={titleColors(note)} />;
+  const name = noteTitle(note.body) ?? t(note.locked && note.deletedAt !== null ? "locked_note" : "new_note");
+  return <Marked text={name} query={query} colors={titleColors(note)} />;
 }

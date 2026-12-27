@@ -44,7 +44,7 @@ export function Sidebar() {
   const { folders, labels, settings, view, color } = state;
   const notes = allNotes(state);
   const live = notes.filter(isLive);
-  const deleted = notes.length - live.length;
+  const deleted = notes.filter((n) => n.deletedAt !== null).length;
   const list = view.t === "list" ? view : null;
   const plain = list !== null && !list.folder && !list.label;
   const show = (v: View, c = 0) => () => void go(v, c);

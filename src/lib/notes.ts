@@ -11,6 +11,7 @@ const DAY = 86_400_000;
 export type View =
   | { t: "list"; folder?: number; label?: number }
   | { t: "deleted" }
+  | { t: "locked" }
   | { t: "settings" };
 
 export const folderName = (f: { id: number; name: string }) => (f.id === DEFAULT_FOLDER_ID && f.name === "Notes" ? t("notes") : f.name);
@@ -38,11 +39,13 @@ export function titleColors(note: Pick<Note, "body" | "doc">): number[] | null {
   return colors.some(Boolean) ? colors : null;
 }
 
-export const isLive = (n: Note) => n.deletedAt === null;
+/** In the ordinary lists, counts and search. */
+export const isLive = (n: Note) => n.deletedAt === null && !n.locked;
 
 export function inView(notes: Note[], view: View): Note[] {
-  if (view.t === "deleted") return notes.filter((n) => !isLive(n)).sort((a, b) => b.deletedAt! - a.deletedAt! || b.id - a.id);
+  if (view.t === "deleted") return notes.filter((n) => n.deletedAt !== null).sort((a, b) => b.deletedAt! - a.deletedAt! || b.id - a.id);
   if (view.t === "settings") return [];
+  if (view.t === "locked") return notes.filter((n) => n.locked && n.deletedAt === null);
   return notes.filter((n) => isLive(n) && (!view.folder || n.folderId === view.folder) && (!view.label || n.labels.includes(view.label)));
 }
 

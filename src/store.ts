@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { api, DEFAULT_SETTINGS, type Folder, type Label, type Note, type Settings } from "./api";
+import { api, DEFAULT_SETTINGS, type Folder, type Label, type Note, type Settings, type VaultStatus } from "./api";
 import { setLang, t, type Lang } from "./i18n";
-import { arrange, DEFAULT_FOLDER_ID, folderName, inView, isLive, type View } from "./lib/notes";
+import { arrange, DEFAULT_FOLDER_ID, folderName, inView, type View } from "./lib/notes";
 import { toast } from "./ui/overlay";
 
 /** A new note's id until it has text. It is only stored then, so opening the editor and leaving adds nothing. */
@@ -17,6 +17,9 @@ interface State {
   folders: Folder[];
   labels: Label[];
   notes: Note[];
+  /** Empty unless the Locked notes list is open. */
+  lockedNotes: Note[];
+  vault: VaultStatus;
   draft: Note | null;
   settings: Settings;
   lang: Lang;
@@ -40,7 +43,7 @@ const derived = (settings: Settings) => ({
 });
 
 export const useStore = create<State>(() => ({
-  ready: false, error: null, folders: [], labels: [], notes: [], draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
+  ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false }, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
   view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null,
 }));
 const get = useStore.getState;
@@ -49,11 +52,11 @@ systemDark.addEventListener("change", () => set(derived(get().settings)));
 
 const isNarrow = () => innerWidth < 640;
 
-export const allNotes = (s: Pick<State, "notes" | "draft">): Note[] => (s.draft ? [s.draft, ...s.notes] : s.notes);
+export const allNotes = (s: Pick<State, "notes" | "lockedNotes" | "draft">): Note[] => [...(s.draft ? [s.draft] : []), ...s.lockedNotes, ...s.notes];
 export const openedNote = (s: State): Note | null => (s.session && allNotes(s).find((n) => n.id === s.session!.noteId)) || null;
 /** What the list shows, top to bottom. */
 export const listed = (s: State): Note[] => {
-  const color = s.settings.noteColors && s.view.t === "list" ? s.color : 0;
+  const color = s.settings.noteColors && (s.view.t === "list" || s.view.t === "locked") ? s.color : 0;
   return inView(allNotes(s), s.view).filter((n) => !color || n.color === color);
 };
 
@@ -107,23 +110,24 @@ async function save(key: number, { body, doc }: Content) {
   const id = noteOf.get(key) ?? DRAFT_ID;
   if (id !== DRAFT_ID) {
     const saved = await api.saveNote(id, body, doc);
-    if (saved) set((s) => ({ notes: s.notes.map((n) => (n.id === saved.id ? saved : n)) }));
+    const swap = (list: Note[]) => list.map((n) => (n.id === saved?.id ? saved : n));
+    if (saved) set((s) => (saved.locked ? { lockedNotes: swap(s.lockedNotes) } : { notes: swap(s.notes) }));
     return;
   }
   if (!draft || !body.trim()) return;
   const saved = await api.createNote({ ...draft, body, doc });
   if (!saved) return;
   noteOf.set(key, saved.id);
-  set((s) => ({ notes: [saved, ...s.notes], draft: null, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+  set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: null, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
 }
 
 /** Finishes with the open note: saves it, or drops it when it was left empty. */
 async function leave(): Promise<boolean> {
   if (!(await flush())) return false;
   const note = openedNote(get());
-  if (note && isLive(note) && !note.body.trim()) {
+  if (note && note.deletedAt === null && !note.body.trim()) {
     if (note.id !== DRAFT_ID) await enqueue(() => api.discardNote(note.id));
-    set((s) => ({ draft: null, notes: s.notes.filter((n) => n.id !== note.id) }));
+    set((s) => ({ draft: null, notes: s.notes.filter((n) => n.id !== note.id), lockedNotes: s.lockedNotes.filter((n) => n.id !== note.id) }));
   }
   return true;
 }
@@ -133,8 +137,10 @@ export const beforeClose = leave;
 
 async function refresh() {
   const { folders, labels, notes, settings } = await enqueue(api.snapshot);
+  const vault = await enqueue(api.vaultStatus);
+  const lockedNotes = get().view.t === "locked" ? await enqueue(api.lockedNotes) : [];
   applySettings({ ...DEFAULT_SETTINGS, ...settings });
-  set({ folders, labels, notes, ready: true });
+  set({ folders, labels, notes, vault, lockedNotes, ready: true });
 }
 
 function applySettings(settings: Settings) {
@@ -203,8 +209,16 @@ async function openFirst() {
 export async function go(view: View, color = 0) {
   if (!(await leave())) return;
   sessionKey++;
+  await leaveLocked(view);
   set({ view, color, session: null, pane: "list", sidebarOpen: false, searching: false });
   if (view.t !== "settings") await openFirst();
+}
+
+/** The keys stay in memory only while the Locked notes list is showing. */
+async function leaveLocked(next: View) {
+  if (get().view.t !== "locked" || next.t === "locked") return;
+  set({ lockedNotes: [], session: null });
+  await enqueue(api.closeVault);
 }
 
 export const setColorFilter = (color: number) => set({ color });
@@ -212,11 +226,13 @@ export const setColorFilter = (color: number) => set({ color });
 export async function newNote() {
   if (!(await leave())) return;
   const current = get().view;
-  const view: Extract<View, { t: "list" }> = current.t === "list" ? current : { t: "list" };
+  const locked = current.t === "locked";
+  const view: View = current.t === "list" || locked ? current : { t: "list" };
+  const { folder, label } = view.t === "list" ? view : {} as { folder?: number; label?: number };
   const now = Date.now();
   const draft: Note = {
-    id: DRAFT_ID, folderId: view.folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
-    pinned: false, deletedAt: null, color: 0, priority: false, labels: view.label ? [view.label] : [],
+    id: DRAFT_ID, folderId: folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
+    pinned: false, deletedAt: null, color: 0, priority: false, locked, labels: label ? [label] : [],
   };
   set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false });
 }
@@ -226,6 +242,7 @@ export async function openFromSearch(id: number) {
   set({ searching: false });
   if (!listed(get()).some((n) => n.id === id)) {
     if (!(await leave())) return;
+    await leaveLocked({ t: "list" });
     set({ view: { t: "list" }, color: 0, session: null });
   }
   if (get().notes.find((n) => n.id === id)?.pinned) await setSetting("pinnedCollapsed", false);
@@ -267,16 +284,8 @@ export const setNoteLabel = (note: Note, labelId: number, on: boolean) =>
 
 export async function deleteNote(note: Note) {
   const open = get().session?.noteId === note.id;
-  if (open) {
-    if (!(await flush())) return;
-    // A draft that was just typed has its real id now.
-    note = openedNote(get()) ?? note;
-    await leave();
-    sessionKey++;
-    set({ session: null });
-  }
-  // Leaving drops a note that is still empty.
-  if (get().notes.some((n) => n.id === note.id)) await change(() => api.deleteNote(note.id));
+  const row = await settle(note);
+  if (row) await change(() => api.deleteNote(row.id));
   if (open) await openFirst();
 }
 
@@ -295,6 +304,69 @@ export async function deleteForever(id: number) {
 }
 export async function emptyDeleted() {
   if (await change(api.emptyDeleted)) await afterDeleted(null);
+}
+
+/* ---------- locked notes ---------- */
+
+/** Call once the vault is open, or when nothing has ever been locked. */
+export async function showLocked() {
+  if (!(await leave())) return;
+  sessionKey++;
+  try {
+    const lockedNotes = await enqueue(api.lockedNotes);
+    set({ view: { t: "locked" }, lockedNotes, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false });
+  } catch (e) {
+    console.error(e);
+    toast(t("action_failed"));
+  }
+}
+
+/** Hides locked notes again, such as when the window is minimized or left alone. */
+export async function relock() {
+  if (get().view.t === "locked") await go({ t: "list" });
+}
+
+/** Closes the open note first, so what is locked is what was typed. Returns its row, or null when there is none. */
+async function settle(note: Note): Promise<Note | null> {
+  if (get().session?.noteId === note.id) {
+    if (!(await flush())) return null;
+    note = openedNote(get()) ?? note;
+    await leave();
+    sessionKey++;
+    set({ session: null });
+  }
+  return allNotes(get()).find((n) => n.id === note.id) ?? null;
+}
+
+/** Needs a PIN to exist, but not to be typed. */
+export async function lockNote(note: Note) {
+  const open = get().session?.noteId === note.id;
+  const row = await settle(note);
+  if (!row) return;
+  let before: Note | null = null;
+  if (!(await change(async () => { before = await api.lockNote(row.id); }))) return;
+  if (open) await openFirst();
+  const was = before as Note | null;
+  toast(t("note_locked_hidden"), t("undo"), () => { if (was) void change(() => api.undoLock(was.id, was.body, was.doc)); });
+}
+
+export async function unlockNote(note: Note) {
+  const open = get().session?.noteId === note.id;
+  const row = await settle(note);
+  if (!row || !(await change(() => api.unlockNote(row.id)))) return;
+  if (open) await openFirst();
+  toast(t("note_unlocked", nameOfFolder(row.folderId)), t("undo"), () => void change(() => api.lockNote(row.id)));
+}
+
+export async function refreshVault(): Promise<VaultStatus> {
+  const vault = await enqueue(api.vaultStatus);
+  set({ vault });
+  return vault;
+}
+
+/** After a PIN was checked for anything but opening the list. */
+export async function closeVault() {
+  if (get().view.t !== "locked") await enqueue(api.closeVault);
 }
 
 /* ---------- folders and labels ---------- */

@@ -70,14 +70,14 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
           </div>
         </div>
       ) : <Toolbar editor={editor} note={note} touched={touched} />}
-      <div className="es">
+      {note.locked && readOnly ? <div className="nosel"><Icon name="Lock" size={28} /><span>{t("locked_preview")}</span></div> : <div className="es">
         <div className="ei">
           <p className="nd">{editorDate(note.updatedAt)}</p>
           {names.length > 0 && <div className="lch">{names.map((l) => <button key={l.id} type="button" disabled={readOnly} onClick={() => labelsDialog(note)}><Icon name="Tag" size={12} />{l.name}</button>)}</div>}
           <EditorContent editor={editor} />
           <div className="rest" onMouseDown={(e) => { e.preventDefault(); toEnd(); }} />
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

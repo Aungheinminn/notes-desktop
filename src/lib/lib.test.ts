@@ -33,7 +33,7 @@ describe("links", () => {
 const DAY = 86_400_000;
 const now = new Date(2026, 11, 27, 12).getTime();
 const note = (id: number, daysBack: number, rest: Partial<Note> = {}): Note => ({
-  id, folderId: 1, body: `Note ${id}`, doc: null, createdAt: now - daysBack * DAY, updatedAt: now - daysBack * DAY, pinned: false, deletedAt: null, color: 0, priority: false, labels: [], ...rest,
+  id, folderId: 1, body: `Note ${id}`, doc: null, createdAt: now - daysBack * DAY, updatedAt: now - daysBack * DAY, pinned: false, deletedAt: null, color: 0, priority: false, locked: false, labels: [], ...rest,
 });
 
 describe("lists", () => {
@@ -47,12 +47,13 @@ describe("lists", () => {
   it("dates cards the way Android does", () => {
     expect([1, 3, 45, 400].map((d) => cardDate(now - d * DAY, now))).toEqual(["Yesterday", "Thursday", "Nov 12", "Nov 22, 2025"]);
   });
-  it("filters by folder and label, and keeps deleted notes apart", () => {
-    const all = [note(1, 0, { folderId: 2 }), note(2, 0, { labels: [9] }), note(3, 0, { deletedAt: now })];
+  it("filters by folder and label, and keeps deleted and locked notes apart", () => {
+    const all = [note(1, 0, { folderId: 2 }), note(2, 0, { labels: [9] }), note(3, 0, { deletedAt: now }), note(4, 0, { locked: true, labels: [9] })];
     expect(inView(all, { t: "list" }).map((n) => n.id)).toEqual([1, 2]);
     expect(inView(all, { t: "list", folder: 2 }).map((n) => n.id)).toEqual([1]);
     expect(inView(all, { t: "list", label: 9 }).map((n) => n.id)).toEqual([2]);
     expect(inView(all, { t: "deleted" }).map((n) => n.id)).toEqual([3]);
+    expect(inView(all, { t: "locked" }).map((n) => n.id)).toEqual([4]);
   });
   it("counts a partial day as a day left", () => {
     expect(daysLeft(now, now)).toBe(30);

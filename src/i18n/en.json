@@ -177,7 +177,7 @@
   "lock_note": "Lock note",
   "unlock": "Unlock",
   "locked_note": "Locked note",
-  "note_locked_hidden": "Locked. Right-click All Notes to find it.",
+  "note_locked_hidden": "Locked. Press Ctrl+Shift+L to find it.",
   "note_unlocked": "Unlocked. It’s in %1$s again.",
   "no_locked_notes": "No locked notes. Right-click a note and pick Lock note.",
   "enter_pin_to_see": "Enter your PIN to see them.",
@@ -201,7 +201,7 @@
   "remove_pin": "Remove PIN",
   "remove": "Remove",
   "remove_pin_title": "Remove your PIN?",
-  "remove_pin_message": "Locked notes stay locked and hidden. Right-clicking All Notes will open them with Windows Hello instead. You can set up a PIN again any time.",
+  "remove_pin_message": "Locked notes stay locked and hidden. Ctrl+Shift+L will open them with Windows Hello instead. You can set up a PIN again any time.",
   "pin_changed_enter": "PIN changed. Enter it to open.",
   "pin_changed": "PIN changed",
   "pin_created": "PIN created",
@@ -316,5 +316,9 @@
   "restore_window": "Restore",
   "save_failed": "Couldn’t save this note. Copy its text somewhere safe, then try again.",
   "action_failed": "Something went wrong. Try again.",
-  "load_failed": "Notenest couldn’t open your notes."
+  "load_failed": "Notenest couldn’t open your notes.",
+  "locked_preview": "This note is locked, so its text stays hidden here.",
+  "type_pin": "Type 4 numbers",
+  "forgot_pin_not_ready": "Windows Hello isn’t set up, so Forgot PIN? won’t work yet. Don’t forget your PIN.",
+  "forgot_pin_unavailable": "Windows Hello wasn’t set up when you made this PIN, so it can’t be reset on this PC."
 }

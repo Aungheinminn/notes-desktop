@@ -3,6 +3,7 @@ import type { Settings } from "../api";
 import { t } from "../i18n";
 import { setSetting, useStore } from "../store";
 import { Icon } from "./Icon";
+import { changePin, removePin } from "./locked";
 import { closeMenu, MenuItem, openMenu, under, useOverlay } from "./overlay";
 
 type Choice<T> = [value: T, label: string, size?: number];
@@ -41,6 +42,7 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => <
 
 export function SettingsPage() {
   const byTitle = useStore((s) => s.settings.sort === "TITLE");
+  const hasPin = useStore((s) => s.vault.hasPin);
   return (
     <section className="set">
       <div className="set-i">
@@ -57,6 +59,10 @@ export function SettingsPage() {
           <Dropdown setting="textSize" label={t("text_size")} choices={[["SMALL", t("text_size_small"), 13], ["MEDIUM", t("text_size_medium"), 16], ["LARGE", t("text_size_large"), 19]]} />
           <Switch setting="ruledLines" label={t("line_dividers")} hint={t("line_dividers_hint")} />
           <Switch setting="noteColors" label={t("note_colors_setting")} hint={t("note_colors_setting_hint")} />
+        </Group>
+        <Group title={t("locked_notes")}>
+          <button className="sr" type="button" onClick={() => void changePin()}><span className="l">{t(hasPin ? "change_pin" : "set_up_pin")}</span><Icon name="Chevron" size={15} /></button>
+          {hasPin && <button className="sr" type="button" onClick={removePin}><span className="l red">{t("remove_pin")}</span></button>}
         </Group>
       </div>
     </section>

@@ -7,12 +7,17 @@ The desktop version of the [Notenest Android app](https://github.com/Aungheinmin
 Tauri 2, React and TypeScript for the screens, Tiptap for the note editor, and Rust with SQLite for storage.
 
 - `src-tauri/core`: the notes database, with the same tables and rules as the Android app. No Tauri in it, so its tests run anywhere.
+- `src-tauri/winsec`: what only Windows can do: encryption tied to the account, and Windows Hello.
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/lib/richdoc.ts`: the note format shared with Android. A change here has to be made in both apps.
 - `src/editor`: the editor. Each paragraph is one `line` node, matching a line of the Android format.
 - `src/i18n`: English and Burmese, taken from the Android app. Lines missing from `my.json` show in English.
 
 Notes are kept in `%APPDATA%\com.aungheinmin.notenest\notes.db`.
+
+## Locked notes
+
+Ctrl+Shift+L opens them. They are sealed in the same format as on Android (`src-tauri/core/src/vault.rs`), and CI checks that each side opens the other's notes. The PIN has five tries. Forgot PIN? goes through Windows Hello, which holds a key that the unlock key is also stored under; without Windows Hello a forgotten PIN can't be reset. The keys leave memory when the list is closed, the window is minimized or nothing is touched for five minutes.
 
 ## Building
 
@@ -23,4 +28,4 @@ Nothing has to be installed locally.
 
 ## Not built yet
 
-Google sign-in, server sync, Priority sync, Google Drive backup and locked notes.
+Google sign-in, server sync, Priority sync and Google Drive backup.

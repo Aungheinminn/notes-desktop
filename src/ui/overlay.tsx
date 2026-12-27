@@ -14,9 +14,21 @@ interface MenuSpec {
   className?: string;
   content: ReactNode;
 }
+/** What the PIN screen is asked to do; `Pin.tsx` draws it. */
+export interface PinSpec {
+  mode: "unlock" | "create" | "change" | "reset" | "remove";
+  title: string;
+  /** Good news shown until something is typed, such as a PIN that was just changed. */
+  notice?: string;
+  /** The PIN was right, or the new one is saved. The vault is open. */
+  done: () => void;
+  forgot?: () => void;
+  closed?: () => void;
+}
+
 interface Toast { id: number; message: string; action?: string; run?: () => void }
 
-export const useOverlay = create<{ menu: MenuSpec | null; dialog: ReactNode; toast: Toast | null }>(() => ({ menu: null, dialog: null, toast: null }));
+export const useOverlay = create<{ menu: MenuSpec | null; dialog: ReactNode; pin: PinSpec | null; toast: Toast | null }>(() => ({ menu: null, dialog: null, pin: null, toast: null }));
 const set = useOverlay.setState;
 
 export const closeMenu = () => set({ menu: null });
@@ -24,6 +36,8 @@ export function openMenu(menu: MenuSpec) {
   set({ menu: useOverlay.getState().menu?.from === menu.from && menu.from ? null : menu });
 }
 export const openDialog = (dialog: ReactNode) => set({ dialog, menu: null });
+export const askPin = (pin: PinSpec) => set({ pin, menu: null, dialog: null });
+export const closePin = () => set({ pin: null });
 export const closeDialog = () => set({ dialog: null });
 
 let toastId = 0;

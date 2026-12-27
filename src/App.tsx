@@ -2,10 +2,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { NoteEditor } from "./editor/NoteEditor";
 import { t } from "./i18n";
-import { beforeClose, newNote, openSearch, useStore } from "./store";
+import { beforeClose, newNote, openSearch, relock, useStore } from "./store";
 import { newFolder } from "./ui/actions";
 import { NoteList } from "./ui/NoteList";
-import { closeMenu, Overlay, useOverlay } from "./ui/overlay";
+import { openLocked } from "./ui/locked";
+import { closeMenu, closePin, Overlay, useOverlay } from "./ui/overlay";
+import { Pin } from "./ui/Pin";
 import { Search } from "./ui/Search";
 import { SettingsPage } from "./ui/Settings";
 import { Sidebar } from "./ui/Sidebar";
@@ -24,16 +26,31 @@ function onKeyDown(e: KeyboardEvent) {
     if (useOverlay.getState().menu) { e.preventDefault(); closeMenu(); }
     return;
   }
-  if (!mod || e.altKey || useOverlay.getState().dialog) return;
+  const { dialog, pin } = useOverlay.getState();
+  if (!mod || e.altKey || dialog || pin) return;
   if (key === "n") {
     e.preventDefault();
     closeMenu();
     if (e.shiftKey) newFolder(); else void newNote();
+  } else if (e.shiftKey && key === "l") {
+    e.preventDefault();
+    closeMenu();
+    useStore.setState({ searching: false });
+    void openLocked();
   } else if (!e.shiftKey && (key === "k" || key === "f")) {
     e.preventDefault();
     closeMenu();
     openSearch();
   }
+}
+
+/** Locked notes left on screen are hidden again after this long without a key or the mouse. */
+const IDLE_MS = 5 * 60_000;
+
+function hideLocked() {
+  const { pin } = useOverlay.getState();
+  if (pin) { closePin(); pin.closed?.(); }
+  void relock();
 }
 
 /** The engine's own menu is only useful where there is text to cut, copy or paste. */
@@ -44,6 +61,8 @@ function onContextMenu(e: MouseEvent) {
 export function App() {
   const { ready, error, settings, lang, dark, view, pane, sidebarOpen, searching } = useStore();
   const [width, setWidth] = useState(widthClass);
+  const pin = useOverlay((o) => o.pin);
+  const secret = view.t === "locked" || pin !== null;
 
   useEffect(() => {
     const onResize = () => setWidth(widthClass());
@@ -60,18 +79,37 @@ export function App() {
     };
   }, []);
 
+  // Keeps locked notes and PIN entry out of screenshots and screen sharing.
+  useEffect(() => { void getCurrentWindow().setContentProtected(secret); }, [secret]);
+  useEffect(() => {
+    if (!secret) return;
+    let timer = 0;
+    const restart = () => { clearTimeout(timer); timer = window.setTimeout(hideLocked, IDLE_MS); };
+    const events = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
+    restart();
+    events.forEach((e) => document.addEventListener(e, restart, { passive: true }));
+    const appWindow = getCurrentWindow();
+    const minimizing = appWindow.onResized(async () => { if (await appWindow.isMinimized()) hideLocked(); });
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => document.removeEventListener(e, restart));
+      void minimizing.then((stop) => stop());
+    };
+  }, [secret]);
+
   const classes = ["app", width, pane === "note" && "p-note", sidebarOpen && "nav", settings.ruledLines && "ruled"];
   return (
     <div className={classes.filter(Boolean).join(" ")} lang={lang} data-t={dark ? "dark" : "light"} data-ts={settings.textSize.toLowerCase()}>
       <TitleBar />
       {error ? <div className="fatal"><b>{t("load_failed")}</b><span className="sec">{error}</span></div> : ready && (
-        <div className="cols">
+        <div className="cols" inert={pin !== null}>
           <Sidebar />
           <div className="veil" onClick={() => useStore.setState({ sidebarOpen: false })} />
           {view.t === "settings" ? <SettingsPage /> : <><NoteList /><NoteEditor /></>}
         </div>
       )}
       {searching && <Search />}
+      {pin && <Pin key={`${pin.mode}${pin.notice ?? ""}`} spec={pin} />}
       <Overlay />
     </div>
   );

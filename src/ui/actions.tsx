@@ -3,8 +3,9 @@ import { t } from "../i18n";
 import { colorName, folderName, NOTE_COLORS, noteTitle } from "../lib/notes";
 import {
   allNotes, createFolder, createLabel, deleteFolder, deleteForever, deleteLabel, deleteNote, labelProblem, moveNote, renameFolder, renameLabel,
-  restoreNote, setNoteColor, setNoteLabel, setPinned, useStore,
+  restoreNote, setNoteColor, setNoteLabel, setPinned, unlockNote, useStore,
 } from "../store";
+import { lockFrom } from "./locked";
 import { askName, confirm, DialogCard } from "./Dialog";
 import { Icon } from "./Icon";
 import { closeDialog, closeMenu, MenuItem, openDialog, openMenu, toast, type under } from "./overlay";
@@ -80,6 +81,7 @@ export function noteMenu(note: Note, at: ReturnType<typeof under> | { x: number;
         <MenuItem icon={note.pinned ? "PushPin" : "PushPinOutline"} label={t(note.pinned ? "unpin" : "pin")} onClick={pick(() => void setPinned(note, !note.pinned))} />
         <MenuItem icon="MoveToFolder" label={t("move")} onClick={pick(() => moveDialog(note))} />
         <MenuItem icon="Tag" label={t("labels")} onClick={pick(() => labelsDialog(note))} />
+        <MenuItem icon={note.locked ? "Unlock" : "Lock"} label={t(note.locked ? "unlock" : "lock_note")} onClick={pick(() => void (note.locked ? unlockNote(note) : lockFrom(note)))} />
         <div className="ms" />
         <MenuItem icon="Delete" red label={t("delete")} onClick={pick(() => void deleteNote(note))} />
       </>

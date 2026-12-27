@@ -99,6 +99,13 @@ function seed() {
   db.close();
 }
 
+const storedBody = (id) => {
+  const db = new DatabaseSync(join(data, "notes.db"), { readOnly: true });
+  const { body } = db.prepare("SELECT body FROM notes WHERE id = ?").get(Number(id));
+  db.close();
+  return body;
+};
+
 let step = 0;
 const shot = async (page, name) => {
   await wait(250);
@@ -222,6 +229,43 @@ try {
   await card("Gift ideas").waitFor({ state: "detached" });
   check("deleting and restoring");
 
+  await card("Gift ideas").waitFor({ state: "detached" });
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  await card("Mango salad").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Lock note" }).click();
+  await page.locator(".pin").getByText("Enter a new PIN").waitFor();
+  await page.keyboard.type("2468", { delay: 40 });
+  await page.getByText("Enter it again").waitFor();
+  await page.keyboard.type("1111", { delay: 40 });
+  await page.getByText("didn’t match").waitFor();
+  await page.keyboard.type("2468", { delay: 40 });
+  await page.getByText("Enter it again").waitFor();
+  await page.keyboard.type("2468", { delay: 40 });
+  await card("Mango salad").waitFor({ state: "detached" });
+  await page.locator(".toast").waitFor();
+  await shot(page, "note-locked");
+  assert.equal(await page.locator(".row", { hasText: "Recipes1" }).count(), 1);
+  assert.match(storedBody("4"), /^sealed1:/);
+  check("locking a note sets up a PIN, hides the note and encrypts it on disk");
+
+  await page.keyboard.press("Control+Shift+L");
+  await page.locator(".pin").waitFor();
+  await page.keyboard.type("0000", { delay: 40 });
+  await page.getByText("4 tries left").waitFor();
+  await shot(page, "pin-wrong");
+  await page.keyboard.type("2468", { delay: 40 });
+  await card("Mango salad").click();
+  await ed.getByText("Green mango").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(", chili");
+  await shot(page, "locked-notes");
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  await card("Weekend trip").waitFor();
+  assert.equal(await card("Mango salad").count(), 0);
+  assert.match(storedBody("4"), /^sealed1:/);
+  await assert.rejects(page.evaluate(() => window.__TAURI_INTERNALS__.invoke("locked_notes")), /closed/);
+  check("Ctrl+Shift+L opens locked notes with the PIN, edits stay encrypted, and leaving closes them");
+
   await page.locator(".row", { hasText: "Settings" }).click();
   await page.locator("#dd-theme").click();
   await shot(page, "settings");
@@ -257,9 +301,16 @@ try {
   await page.locator(".ed").getByText("Eggs x12").waitFor();
   assert.equal(await page.locator(".drw").count(), 1);
   assert.equal(await page.locator(".tbl textarea").first().inputValue(), "Fruit");
+  await page.keyboard.press("Control+Shift+L");
+  await page.locator(".pin").waitFor();
+  await page.keyboard.type("2468", { delay: 40 });
+  await page.locator(".card", { hasText: "Mango salad" }).click();
+  await page.locator(".ed").getByText("fish sauce, chili").waitFor();
+  await page.locator(".row", { hasText: "All Notes" }).click();
+  await page.locator(".card", { hasText: "Shopping" }).click();
   await shot(page, "after-restart-dark");
   await quit(app);
-  check("text typed just before closing is still there after a restart");
+  check("text typed just before closing is still there after a restart, and locked notes open again");
 } catch (e) {
   await app.page.screenshot({ path: join(out, "failed.png") }).catch(() => {});
   console.error("window errors:", app.errors);
