@@ -50,7 +50,8 @@ async function launch() {
     }
     if (!browser) await wait(500);
   }
-  const page = browser.contexts()[0].pages()[0];
+  const context = browser.contexts()[0];
+  const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 30_000 });
   page.setDefaultTimeout(10_000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
