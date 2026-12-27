@@ -37,13 +37,9 @@ function ask(spec: PinSpec) {
 }
 
 /** A PIN that was just made is the only way in until Windows Hello has a copy too. */
-async function afterNewPin(message: string | null) {
-  const { hasDeviceCopy } = await refreshVault();
-  const ready = hasDeviceCopy || (await api.addHelloCopy().catch(() => "failed")) === "ok";
-  await refreshVault();
-  if (!ready) toast(t("forgot_pin_not_ready"));
-  else if (message) toast(message);
-  return ready;
+async function addHelloCopy() {
+  if (!(await refreshVault()).hasDeviceCopy) await api.addHelloCopy().catch((e) => { console.error(e); });
+  if (!(await refreshVault()).hasDeviceCopy) tell(t("forgot_pin"), t("forgot_pin_not_ready"));
 }
 
 /** Ctrl+Shift+L. */
@@ -60,9 +56,8 @@ export async function lockFrom(note: Note) {
   if ((await refreshVault()).exists) return lockNote(note);
   ask({
     mode: "create", title: t("lock_note"), done: () => void (async () => {
-      const ready = await afterNewPin(null);
+      await addHelloCopy();
       await lockNote(note);
-      if (!ready) toast(t("forgot_pin_not_ready"));
       await closeVault();
     })(),
   });
@@ -72,7 +67,11 @@ export async function changePin() {
   const { exists, hasPin } = await refreshVault();
   const start = () => ask({
     mode: hasPin ? "change" : "create", title: t(hasPin ? "change_pin" : "set_up_pin"),
-    done: () => void afterNewPin(t(hasPin ? "pin_changed" : "pin_created")).then(closeVault),
+    done: () => void (async () => {
+      await addHelloCopy();
+      await closeVault();
+      toast(t(hasPin ? "pin_changed" : "pin_created"));
+    })(),
   });
   if (exists && !hasPin) await withHello(start);
   else start();

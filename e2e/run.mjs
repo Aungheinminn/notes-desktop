@@ -106,6 +106,12 @@ const storedBody = (id) => {
   return body;
 };
 
+/** One digit at a time, once the boxes from the step before have cleared. */
+const typePin = async (page, pin) => {
+  await wait(400);
+  await page.keyboard.type(pin, { delay: 60 });
+};
+
 let step = 0;
 const shot = async (page, name) => {
   await wait(250);
@@ -234,15 +240,18 @@ try {
   await card("Mango salad").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Lock note" }).click();
   await page.locator(".pin").getByText("Enter a new PIN").waitFor();
-  await page.keyboard.type("2468", { delay: 40 });
+  await typePin(page, "2468");
   await page.getByText("Enter it again").waitFor();
-  await page.keyboard.type("1111", { delay: 40 });
+  await typePin(page, "1111");
   await page.getByText("didn’t match").waitFor();
-  await page.keyboard.type("2468", { delay: 40 });
+  await typePin(page, "2468");
   await page.getByText("Enter it again").waitFor();
-  await page.keyboard.type("2468", { delay: 40 });
+  await typePin(page, "2468");
+  await page.locator("dialog", { hasText: "Windows Hello isn’t set up" }).waitFor();
+  await shot(page, "no-windows-hello");
+  await page.locator("dialog").getByRole("button", { name: "Close" }).click();
   await card("Mango salad").waitFor({ state: "detached" });
-  await page.locator(".toast").waitFor();
+  await page.locator(".toast", { hasText: "Ctrl+Shift+L" }).waitFor();
   await shot(page, "note-locked");
   assert.equal(await page.locator(".row", { hasText: "Recipes1" }).count(), 1);
   assert.match(storedBody("4"), /^sealed1:/);
@@ -250,10 +259,10 @@ try {
 
   await page.keyboard.press("Control+Shift+L");
   await page.locator(".pin").waitFor();
-  await page.keyboard.type("0000", { delay: 40 });
+  await typePin(page, "0000");
   await page.getByText("4 tries left").waitFor();
   await shot(page, "pin-wrong");
-  await page.keyboard.type("2468", { delay: 40 });
+  await typePin(page, "2468");
   await card("Mango salad").click();
   await ed.getByText("Green mango").click();
   await page.keyboard.press("End");
@@ -303,7 +312,7 @@ try {
   assert.equal(await page.locator(".tbl textarea").first().inputValue(), "Fruit");
   await page.keyboard.press("Control+Shift+L");
   await page.locator(".pin").waitFor();
-  await page.keyboard.type("2468", { delay: 40 });
+  await typePin(page, "2468");
   await page.locator(".card", { hasText: "Mango salad" }).click();
   await page.locator(".ed").getByText("fish sauce, chili").waitFor();
   await page.locator(".row", { hasText: "All Notes" }).click();
