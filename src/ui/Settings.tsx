@@ -3,6 +3,7 @@ import type { Settings } from "../api";
 import { t } from "../i18n";
 import { setSetting, useStore } from "../store";
 import { Icon } from "./Icon";
+import { AccountSettings } from "./AccountSettings";
 import { changePin, removePin } from "./locked";
 import { closeMenu, MenuItem, openMenu, under, useOverlay } from "./overlay";
 
@@ -47,6 +48,7 @@ export function SettingsPage() {
     <section className="set">
       <div className="set-i">
         <h2>{t("settings")}</h2>
+        <AccountSettings />
         <Group title={t("appearance")}>
           <Dropdown setting="theme" label={t("theme")} choices={[["SYSTEM", t("theme_system")], ["LIGHT", t("theme_light")], ["DARK", t("theme_dark")]]} />
           <Dropdown setting="language" label={t("language")} choices={[["SYSTEM", t("language_system")], ["ENGLISH", t("language_english")], ["BURMESE", t("language_burmese")]]} />

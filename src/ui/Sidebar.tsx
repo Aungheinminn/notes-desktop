@@ -1,7 +1,7 @@
 import { useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { t } from "../i18n";
-import { colorName, folderName, isLive, NOTE_COLORS, type View } from "../lib/notes";
-import { allNotes, go, moveNote, newNote, openSearch, setSetting, useStore } from "../store";
+import { colorName, folderName, isLive, NOTE_COLORS, syncAgo, type View } from "../lib/notes";
+import { allNotes, canSync, go, moveNote, newNote, openSearch, setSetting, sync, useStore } from "../store";
 import { folderMenu, labelMenu, newFolder, newLabel } from "./actions";
 import { Icon } from "./Icon";
 
@@ -39,6 +39,25 @@ function Fold({ label, open, count, onToggle }: { label: string; open: boolean; 
   );
 }
 
+/** What sync is doing, or when it last did. */
+function SyncLine() {
+  const { sync: status, account } = useStore();
+  const { lastSyncAt, hasChanges } = account.sync;
+  return (
+    <div className="sync" role="status">
+      {status === "syncing" && <><i className="spin" /><span>{t("syncing")}</span></>}
+      {status === "synced" && <span>{t("synced")}</span>}
+      {status === "failed" && <span>{t("sync_failed")} <button className="link" type="button" onClick={() => void sync({ retries: false })}>{t("retry")}</button></span>}
+      {status === "idle" && (
+        <>
+          <span>{hasChanges ? t("sync_changes_waiting") : lastSyncAt ? t("sync_last_synced", syncAgo(lastSyncAt)) : ""}</span>
+          <button className="ib" type="button" aria-label={t("sync_now")} title={`${t("sync_now")} (F5)`} onClick={() => void sync()}><Icon name="Restore" size={15} /></button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Sidebar() {
   const state = useStore();
   const { folders, labels, settings, view, color } = state;
@@ -46,7 +65,7 @@ export function Sidebar() {
   const live = notes.filter(isLive);
   const deleted = notes.filter((n) => n.deletedAt !== null).length;
   const list = view.t === "list" ? view : null;
-  const plain = list !== null && !list.folder && !list.label;
+  const plain = list !== null && !list.folder && !list.label && !list.priority;
   const show = (v: View, c = 0) => () => void go(v, c);
 
   const drop = (folderId: number) => (id: number) => {
@@ -67,6 +86,12 @@ export function Sidebar() {
           <Row key={f.id} icon={<Icon name="Folder" />} name={folderName(f)} count={live.filter((n) => n.folderId === f.id).length} current={list?.folder === f.id}
             onClick={show({ t: "list", folder: f.id })} onMenu={(x, y) => folderMenu(f, x, y)} onDropNote={drop(f.id)} />
         ))}
+        {canSync(state) && (
+          <>
+            <div className="gap" />
+            <Row icon={<Icon name="Star" />} name={t("priority_sync")} count={live.filter((n) => n.priority).length} current={list?.priority === true} onClick={show({ t: "list", priority: true })} />
+          </>
+        )}
         <div className="sh">
           <Fold label={t("labels")} open={settings.labelsOpen} count={labels.length} onToggle={() => void setSetting("labelsOpen", !settings.labelsOpen)} />
           <button className="ib" type="button" aria-label={t("new_label")} title={t("new_label")} onClick={() => newLabel()}><Icon name="TagPlus" size={16} /></button>
@@ -88,6 +113,7 @@ export function Sidebar() {
       </div>
       <div className="side-f">
         {deleted > 0 && <Row icon={<Icon name="Delete" />} name={t("recently_deleted")} count={deleted} current={view.t === "deleted"} onClick={show({ t: "deleted" })} />}
+        {canSync(state) && <SyncLine />}
         <Row icon={<Icon name="Settings" />} name={t("settings")} current={view.t === "settings"} onClick={show({ t: "settings" })} />
       </div>
     </nav>

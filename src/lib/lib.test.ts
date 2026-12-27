@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Note } from "../api";
 import { calcCompletion, calcResult } from "./calc";
 import { findLinks } from "./links";
-import { arrange, cardDate, daysLeft, highlight, inView, searchPreview, titleColors } from "./notes";
+import { arrange, cardDate, daysLeft, highlight, inView, searchPreview, syncAgo, titleColors } from "./notes";
 
 const atEnd = (s: string) => calcResult(s, s.length);
 
@@ -54,6 +54,13 @@ describe("lists", () => {
     expect(inView(all, { t: "list", label: 9 }).map((n) => n.id)).toEqual([2]);
     expect(inView(all, { t: "deleted" }).map((n) => n.id)).toEqual([3]);
     expect(inView(all, { t: "locked" }).map((n) => n.id)).toEqual([4]);
+  });
+  it("lists priority notes on their own", () => {
+    const all = [note(1, 0, { priority: true }), note(2, 0), note(3, 0, { priority: true, locked: true })];
+    expect(inView(all, { t: "list", priority: true }).map((n) => n.id)).toEqual([1]);
+  });
+  it("says how long ago the last sync was", () => {
+    expect([10_000, 5 * 60_000, DAY, 45 * DAY].map((ago) => syncAgo(now - ago, now).replace(/\s/g, " "))).toEqual(["just now", "5 min ago", "yesterday at 12:00 PM", "Nov 12 at 12:00 PM"]);
   });
   it("counts a partial day as a day left", () => {
     expect(daysLeft(now, now)).toBe(30);

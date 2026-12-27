@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { NoteEditor } from "./editor/NoteEditor";
 import { t } from "./i18n";
-import { beforeClose, newNote, openSearch, relock, useStore } from "./store";
+import { beforeClose, canSync, newNote, onBlur, onFocus, openSearch, relock, sync, useStore } from "./store";
 import { newFolder } from "./ui/actions";
 import { NoteList } from "./ui/NoteList";
 import { openLocked } from "./ui/locked";
@@ -22,6 +22,7 @@ function onKeyDown(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (["F3", "F5", "F7"].includes(e.key) || (mod && BROWSER_KEYS.has(key))) e.preventDefault();
+  if (e.key === "F5") void sync();
   if (e.key === "Escape") {
     if (useOverlay.getState().menu) { e.preventDefault(); closeMenu(); }
     return;
@@ -43,6 +44,9 @@ function onKeyDown(e: KeyboardEvent) {
     openSearch();
   }
 }
+
+/** How long the closed app may stay behind, unseen, to send the last changes. The next start sends what is left. */
+const LAST_SYNC_MS = 8_000;
 
 /** Locked notes left on screen are hidden again after this long without a key or the mouse. */
 const IDLE_MS = 5 * 60_000;
@@ -70,11 +74,21 @@ export function App() {
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("contextmenu", onContextMenu);
     const appWindow = getCurrentWindow();
-    const closing = appWindow.onCloseRequested(async (e) => { if (!(await beforeClose())) e.preventDefault(); });
+    const closing = appWindow.onCloseRequested(async (e) => {
+      if (!(await beforeClose())) return e.preventDefault();
+      const state = useStore.getState();
+      if (!canSync(state) || !state.account.sync.hasChanges) return;
+      await appWindow.hide();
+      await Promise.race([sync({ retries: false, visible: false }), new Promise((resolve) => setTimeout(resolve, LAST_SYNC_MS))]);
+    });
+    addEventListener("focus", onFocus);
+    addEventListener("blur", onBlur);
     return () => {
       removeEventListener("resize", onResize);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("contextmenu", onContextMenu);
+      removeEventListener("focus", onFocus);
+      removeEventListener("blur", onBlur);
       void closing.then((stop) => stop());
     };
   }, []);

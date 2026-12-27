@@ -1,5 +1,5 @@
 import type { Note, Settings } from "../api";
-import { lang, t, type Lang } from "../i18n";
+import { lang, t, tn, type Lang } from "../i18n";
 import { CHECKED, markColor, parseDoc, UNCHECKED } from "./richdoc";
 
 export const NOTE_COLORS = ["default", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"] as const;
@@ -9,7 +9,7 @@ export const RETENTION_DAYS = 30;
 const DAY = 86_400_000;
 
 export type View =
-  | { t: "list"; folder?: number; label?: number }
+  | { t: "list"; folder?: number; label?: number; priority?: true }
   | { t: "deleted" }
   | { t: "locked" }
   | { t: "settings" };
@@ -46,7 +46,7 @@ export function inView(notes: Note[], view: View): Note[] {
   if (view.t === "deleted") return notes.filter((n) => n.deletedAt !== null).sort((a, b) => b.deletedAt! - a.deletedAt! || b.id - a.id);
   if (view.t === "settings") return [];
   if (view.t === "locked") return notes.filter((n) => n.locked && n.deletedAt === null);
-  return notes.filter((n) => isLive(n) && (!view.folder || n.folderId === view.folder) && (!view.label || n.labels.includes(view.label)));
+  return notes.filter((n) => isLive(n) && (!view.folder || n.folderId === view.folder) && (!view.label || n.labels.includes(view.label)) && (!view.priority || n.priority));
 }
 
 export interface Section { kind: "pinned" | "all" | "date"; label: string; notes: Note[] }
@@ -110,6 +110,18 @@ export function editorDate(ms: number): string {
 }
 
 export const daysLeft = (deletedAt: number, now = Date.now()) => Math.max(0, Math.ceil((deletedAt + RETENTION_DAYS * DAY - now) / DAY));
+
+/** How "Last synced" reads. */
+export function syncAgo(ms: number, now = Date.now()): string {
+  const minutes = Math.floor((now - ms) / 60_000);
+  if (minutes < 1) return t("sync_just_now");
+  if (minutes < 60) return tn("sync_minutes_ago", minutes);
+  const d = daysAgo(ms, now);
+  if (d === 0) return t("sync_today_at", clock(ms));
+  if (d === 1) return t("sync_yesterday_at", clock(ms));
+  const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear();
+  return t("sync_date_at", format(ms, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" }), clock(ms));
+}
 
 /** `text` split into runs that share a color and are inside or outside a match of `query`. */
 export function highlight(text: string, query: string, colors: number[] | null = null): { text: string; hit: boolean; color: number }[] {

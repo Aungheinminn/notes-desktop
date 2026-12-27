@@ -2,8 +2,8 @@ import { api, type Folder, type Label, type Note } from "../api";
 import { t } from "../i18n";
 import { colorName, folderName, NOTE_COLORS, noteTitle } from "../lib/notes";
 import {
-  allNotes, createFolder, createLabel, deleteFolder, deleteForever, deleteLabel, deleteNote, labelProblem, moveNote, renameFolder, renameLabel,
-  restoreNote, setNoteColor, setNoteLabel, setPinned, unlockNote, useStore,
+  allNotes, canSync, createFolder, createLabel, deleteFolder, deleteForever, deleteLabel, deleteNote, labelProblem, moveNote, renameFolder, renameLabel,
+  restoreNote, setNoteColor, setNoteLabel, setPinned, setPriority, unlockNote, useStore,
 } from "../store";
 import { lockFrom } from "./locked";
 import { askName, confirm, DialogCard } from "./Dialog";
@@ -61,6 +61,11 @@ function ColorGrid({ note }: { note: Note }) {
   );
 }
 
+async function togglePriority(note: Note) {
+  await setPriority(note, !note.priority);
+  toast(t(note.priority ? "priority_removed" : "priority_added"), t("undo"), () => void setPriority(note, note.priority));
+}
+
 export function noteMenu(note: Note, at: ReturnType<typeof under> | { x: number; y: number }, from = "") {
   if (note.deletedAt !== null) {
     openMenu({
@@ -79,6 +84,9 @@ export function noteMenu(note: Note, at: ReturnType<typeof under> | { x: number;
         <div className="mt">{noteTitle(note.body) ?? t("new_note")}</div>
         {useStore.getState().settings.noteColors && <><ColorGrid note={note} /><div className="ms" /></>}
         <MenuItem icon={note.pinned ? "PushPin" : "PushPinOutline"} label={t(note.pinned ? "unpin" : "pin")} onClick={pick(() => void setPinned(note, !note.pinned))} />
+        {canSync(useStore.getState()) && !note.locked && (
+          <MenuItem icon={note.priority ? "StarFilled" : "Star"} label={t(note.priority ? "remove_from_priority" : "add_to_priority")} onClick={pick(() => void togglePriority(note))} />
+        )}
         <MenuItem icon="MoveToFolder" label={t("move")} onClick={pick(() => moveDialog(note))} />
         <MenuItem icon="Tag" label={t("labels")} onClick={pick(() => labelsDialog(note))} />
         <MenuItem icon={note.locked ? "Unlock" : "Lock"} label={t(note.locked ? "unlock" : "lock_note")} onClick={pick(() => void (note.locked ? unlockNote(note) : lockFrom(note)))} />

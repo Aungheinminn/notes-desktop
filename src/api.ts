@@ -32,11 +32,13 @@ export interface Settings {
   pinnedCollapsed: boolean;
   labelsOpen: boolean;
   colorsOpen: boolean;
+  /** Whether this PC syncs, once the account may. */
+  syncOn: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "SYSTEM", language: "SYSTEM", sort: "EDITED", groupByDate: true, ruledLines: false, noteColors: true, textSize: "MEDIUM",
-  pinnedCollapsed: false, labelsOpen: true, colorsOpen: false,
+  pinnedCollapsed: false, labelsOpen: true, colorsOpen: false, syncOn: true,
 };
 
 export interface Snapshot { folders: Folder[]; labels: Label[]; notes: Note[]; settings: Partial<Settings> }
@@ -45,13 +47,32 @@ export type PinCheck = { kind: "right" } | { kind: "wrong"; triesLeft: number } 
 export interface VaultStatus { exists: boolean; hasPin: boolean; triesLeft: number; hasDeviceCopy: boolean }
 export type HelloResult = "ok" | "unavailable" | "cancelled" | "failed";
 
+/** Decided on the server, by hand; the app can only ask. */
+export type SyncAccess = "none" | "requested" | "approved" | "blocked";
+export interface Account {
+  /** False in a build without a Google client. */
+  configured: boolean;
+  canAsk: boolean;
+  signedIn: boolean;
+  name: string | null;
+  email: string | null;
+  access: SyncAccess;
+  hasServerAccount: boolean;
+  sync: { lastSyncAt: number | null; hasChanges: boolean };
+}
+export type SignInResult = "ok" | "cancelled" | "googleFailed" | "serverFailed" | "otherAccount" | "notSetUp";
+export type SyncOutcome = "done" | "retry" | "failed" | "signedOut" | "off" | "stopped";
+interface Page { title: string; done: string; cancelled: string }
+
 export const api = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   getNote: (id: number) => invoke<Note | null>("get_note", { id }),
   createNote: (note: Pick<Note, "folderId" | "body" | "doc" | "pinned" | "color" | "priority" | "locked" | "labels">) => invoke<Note | null>("create_note", { note }),
-  saveNote: (id: number, body: string, doc: string | null) => invoke<Note | null>("save_note", { id, body, doc }),
+  /** `seen` is the `updatedAt` of the text the edit started from. */
+  saveNote: (id: number, body: string, doc: string | null, seen: number | null) => invoke<Note | null>("save_note", { id, body, doc, seen }),
   discardNote: (id: number) => invoke<void>("discard_note", { id }),
   setPinned: (id: number, pinned: boolean) => invoke<void>("set_pinned", { id, pinned }),
+  setPriority: (id: number, priority: boolean) => invoke<void>("set_priority", { id, priority }),
   setColor: (id: number, color: number) => invoke<void>("set_color", { id, color }),
   moveNote: (id: number, folderId: number) => invoke<void>("move_note", { id, folderId }),
   setLabel: (id: number, labelId: number, on: boolean) => invoke<void>("set_label", { id, labelId, on }),
@@ -78,5 +99,14 @@ export const api = {
   closeVault: () => invoke<void>("close_vault"),
   unlockWithHello: () => invoke<HelloResult>("unlock_with_hello"),
   addHelloCopy: () => invoke<HelloResult>("add_hello_copy"),
+  account: () => invoke<Account>("account"),
+  signIn: (page: Page) => invoke<SignInResult>("sign_in", { page }),
+  requestSync: (page: Page) => invoke<SignInResult>("request_sync", { page }),
+  cancelSignIn: () => invoke<void>("cancel_sign_in"),
+  refreshAccount: () => invoke<void>("refresh_account"),
+  signOut: () => invoke<void>("sign_out"),
+  deleteAccount: () => invoke<boolean>("delete_account"),
+  stopSync: () => invoke<void>("stop_sync"),
+  sync: () => invoke<SyncOutcome>("sync"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 };

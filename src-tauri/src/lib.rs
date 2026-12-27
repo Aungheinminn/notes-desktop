@@ -1,3 +1,4 @@
+mod account;
 mod commands;
 mod security;
 
@@ -36,6 +37,7 @@ pub fn run() {
         .setup(|app| {
             let store = open_store(app);
             app.manage(Notes(Mutex::new(store)));
+            app.manage(account::Online::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -45,6 +47,7 @@ pub fn run() {
             commands::save_note,
             commands::discard_note,
             commands::set_pinned,
+            commands::set_priority,
             commands::set_color,
             commands::move_note,
             commands::set_label,
@@ -71,6 +74,15 @@ pub fn run() {
             commands::close_vault,
             commands::unlock_with_hello,
             commands::add_hello_copy,
+            account::account,
+            account::sign_in,
+            account::request_sync,
+            account::cancel_sign_in,
+            account::refresh_account,
+            account::sign_out,
+            account::delete_account,
+            account::stop_sync,
+            account::sync,
             commands::open_link,
         ])
         .run(tauri::generate_context!())

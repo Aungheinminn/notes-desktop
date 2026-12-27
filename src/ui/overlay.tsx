@@ -36,7 +36,8 @@ export function openMenu(menu: MenuSpec) {
   set({ menu: useOverlay.getState().menu?.from === menu.from && menu.from ? null : menu });
 }
 export const openDialog = (dialog: ReactNode) => set({ dialog, menu: null });
-export const askPin = (pin: PinSpec) => set({ pin, menu: null, dialog: null });
+/** The message goes too: its Undo could put back a locked note's text from before it was edited. */
+export const askPin = (pin: PinSpec) => set({ pin, menu: null, dialog: null, toast: null });
 export const closePin = () => set({ pin: null });
 export const closeDialog = () => set({ dialog: null });
 

@@ -44,6 +44,11 @@ jobs:
         run: npm run icons
       - if: ${{ !inputs.installer_run }}
         run: npm run tauri build
+        env:
+          # Without them the build still works and Settings says sign-in isn't set up.
+          NOTES_API_BASE_URL: ${{ vars.NOTES_API_BASE_URL }}
+          NOTES_DESKTOP_CLIENT_ID: ${{ vars.NOTES_DESKTOP_CLIENT_ID }}
+          NOTES_DESKTOP_CLIENT_SECRET: ${{ secrets.NOTES_DESKTOP_CLIENT_SECRET }}
       - if: ${{ !inputs.installer_run }}
         uses: actions/upload-artifact@v7
         with:

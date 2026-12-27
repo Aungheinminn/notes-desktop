@@ -7,6 +7,7 @@ The desktop version of the [Notenest Android app](https://github.com/Aungheinmin
 Tauri 2, React and TypeScript for the screens, Tiptap for the note editor, and Rust with SQLite for storage.
 
 - `src-tauri/core`: the notes database, with the same tables and rules as the Android app. No Tauri in it, so its tests run anywhere.
+- `src-tauri/net`: Google sign-in through the browser, and the calls to the [backend](https://github.com/Aungheinminn/notes-backend).
 - `src-tauri/winsec`: what only Windows can do: encryption tied to the account, and Windows Hello.
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/lib/richdoc.ts`: the note format shared with Android. A change here has to be made in both apps.
@@ -19,6 +20,12 @@ Notes are kept in `%APPDATA%\com.aungheinmin.notenest\notes.db`.
 
 Ctrl+Shift+L opens them. They are sealed in the same format as on Android (`src-tauri/core/src/vault.rs`), and CI checks that each side opens the other's notes. The PIN has five tries. Forgot PIN? goes through Windows Hello, which holds a key that the unlock key is also stored under; without Windows Hello a forgotten PIN can't be reset. The keys leave memory when the list is closed, the window is minimized or nothing is touched for five minutes.
 
+## Account and sync
+
+Signing in opens Google in the browser, which answers to a port this PC listens on. Notes sync only once the account is approved on the server (see the backend's README). Sync follows the Android app's rules (`src-tauri/core/src/sync.rs` and `merge.rs`): the latest change wins, two edits of the same text are both kept, and locked notes never leave this PC. It runs when the window opens, comes back to the front or loses focus, on F5, and quietly after closing.
+
+The Windows build reads the repository variables `NOTES_API_BASE_URL` and `NOTES_DESKTOP_CLIENT_ID` and the secret `NOTES_DESKTOP_CLIENT_SECRET`, from a Google client of type **Desktop app**. The backend has to know the same client ID as `GOOGLE_DESKTOP_CLIENT_ID`.
+
 ## Building
 
 Nothing has to be installed locally.
@@ -28,4 +35,4 @@ Nothing has to be installed locally.
 
 ## Not built yet
 
-Google sign-in, server sync, Priority sync and Google Drive backup.
+Google Drive backup.

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, DEFAULT_SETTINGS, type Folder, type Label, type Note, type Settings, type VaultStatus } from "./api";
+import { api, DEFAULT_SETTINGS, type Account, type Folder, type Label, type Note, type Settings, type SignInResult, type VaultStatus } from "./api";
 import { setLang, t, type Lang } from "./i18n";
 import { arrange, DEFAULT_FOLDER_ID, folderName, inView, type View } from "./lib/notes";
 import { toast } from "./ui/overlay";
@@ -11,6 +11,8 @@ export const DRAFT_ID = 0;
 export interface Session { key: number; noteId: number; body: string; doc: string | null; isNew: boolean }
 export type SearchFilter = { t: "folder"; id: number } | { t: "color"; id: number } | { t: "labels" };
 
+export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
+
 interface State {
   ready: boolean;
   error: string | null;
@@ -20,6 +22,8 @@ interface State {
   /** Empty unless the Locked notes list is open. */
   lockedNotes: Note[];
   vault: VaultStatus;
+  account: Account;
+  sync: SyncStatus;
   draft: Note | null;
   settings: Settings;
   lang: Lang;
@@ -43,7 +47,8 @@ const derived = (settings: Settings) => ({
 });
 
 export const useStore = create<State>(() => ({
-  ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false }, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
+  ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false },
+  account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
   view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null,
 }));
 const get = useStore.getState;
@@ -92,6 +97,7 @@ export function flush(): Promise<boolean> {
   return enqueue(async () => {
     try {
       await save(work.key, content);
+      set((s) => ({ account: { ...s.account, sync: { ...s.account.sync, hasChanges: true } } }));
       return true;
     } catch (e) {
       console.error(e);
@@ -102,14 +108,18 @@ export function flush(): Promise<boolean> {
   });
 }
 
-/** The note each stay in the editor writes to; it outlives the stay, so a last save still knows where to go. */
-const noteOf = new Map<number, number>();
+/** The note each stay in the editor writes to, as last read or saved. It outlives the stay, so a last save still knows where to go. */
+const noteOf = new Map<number, Note>();
 
 async function save(key: number, { body, doc }: Content) {
   const { draft } = get();
-  const id = noteOf.get(key) ?? DRAFT_ID;
-  if (id !== DRAFT_ID) {
-    const saved = await api.saveNote(id, body, doc);
+  const known = noteOf.get(key);
+  if (known) {
+    const saved = await api.saveNote(known.id, body, doc, known.updatedAt);
+    if (!saved) return rescue(key, known, { body, doc });
+    noteOf.set(key, saved);
+    // Another device's text was kept beside this one, and the list doesn't know that note yet.
+    if (get().notes.find((n) => n.id === saved.id)?.updatedAt !== known.updatedAt) void refresh();
     const swap = (list: Note[]) => list.map((n) => (n.id === saved?.id ? saved : n));
     if (saved) set((s) => (saved.locked ? { lockedNotes: swap(s.lockedNotes) } : { notes: swap(s.notes) }));
     return;
@@ -117,8 +127,18 @@ async function save(key: number, { body, doc }: Content) {
   if (!draft || !body.trim()) return;
   const saved = await api.createNote({ ...draft, body, doc });
   if (!saved) return;
-  noteOf.set(key, saved.id);
+  noteOf.set(key, saved);
   set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: null, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+}
+
+/** The note was deleted on another device while it was being typed in, so what was typed becomes a new note. */
+async function rescue(key: number, gone: Note, { body, doc }: Content) {
+  if (!body.trim()) return;
+  const saved = await api.createNote({ ...gone, body, doc });
+  if (!saved) return;
+  noteOf.set(key, saved);
+  set((s) => ({ session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+  void refresh();
 }
 
 /** Finishes with the open note: saves it, or drops it when it was left empty. */
@@ -138,9 +158,14 @@ export const beforeClose = leave;
 async function refresh() {
   const { folders, labels, notes, settings } = await enqueue(api.snapshot);
   const vault = await enqueue(api.vaultStatus);
+  const account = await enqueue(api.account);
   const lockedNotes = get().view.t === "locked" ? await enqueue(api.lockedNotes) : [];
   applySettings({ ...DEFAULT_SETTINGS, ...settings });
-  set({ folders, labels, notes, vault, lockedNotes, ready: true });
+  set({ folders, labels, notes, vault, account, lockedNotes, ready: true });
+}
+
+async function refreshAccount() {
+  set({ account: await enqueue(api.account) });
 }
 
 function applySettings(settings: Settings) {
@@ -169,6 +194,7 @@ export async function start() {
   try {
     await refresh();
     await openFirst();
+    void onOpened();
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -194,7 +220,7 @@ export async function openNote(id: number) {
   const note = await enqueue(() => api.getNote(id));
   // Another note may have been picked while this one was being read.
   if (!note || key !== sessionKey) return;
-  noteOf.set(key, id);
+  noteOf.set(key, note);
   set({ session: { key, noteId: id, body: note.body, doc: note.doc, isNew: false }, pane: "note" });
 }
 
@@ -228,11 +254,11 @@ export async function newNote() {
   const current = get().view;
   const locked = current.t === "locked";
   const view: View = current.t === "list" || locked ? current : { t: "list" };
-  const { folder, label } = view.t === "list" ? view : {} as { folder?: number; label?: number };
+  const { folder, label, priority = false } = view.t === "list" ? view : {} as { folder?: number; label?: number; priority?: boolean };
   const now = Date.now();
   const draft: Note = {
     id: DRAFT_ID, folderId: folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
-    pinned: false, deletedAt: null, color: 0, priority: false, locked, labels: label ? [label] : [],
+    pinned: false, deletedAt: null, color: 0, priority, locked, labels: label ? [label] : [],
   };
   set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false });
 }
@@ -277,6 +303,7 @@ export async function setPinned(note: Note, pinned: boolean) {
   if (pinned) await setSetting("pinnedCollapsed", false);
   await changeNote(note.id, { pinned }, (id) => api.setPinned(id, pinned));
 }
+export const setPriority = (note: Note, priority: boolean) => changeNote(note.id, { priority }, (id) => api.setPriority(id, priority));
 export const setNoteColor = (note: Note, color: number) => changeNote(note.id, { color }, (id) => api.setColor(id, color));
 export const moveNote = (note: Note, folderId: number) => changeNote(note.id, { folderId }, (id) => api.moveNote(id, folderId));
 export const setNoteLabel = (note: Note, labelId: number, on: boolean) =>
@@ -304,6 +331,122 @@ export async function deleteForever(id: number) {
 }
 export async function emptyDeleted() {
   if (await change(api.emptyDeleted)) await afterDeleted(null);
+}
+
+/* ---------- sync ---------- */
+
+/** Whether notes sync on this PC: signed in, approved on the server, and not switched off here. */
+export const canSync = (s: State) => s.account.signedIn && s.account.access === "approved" && s.settings.syncOn;
+
+const RETRY_DELAYS_MS = [2_000, 5_000];
+const SYNCED_SHOWN_MS = 2_000;
+let syncing: Promise<void> | null = null;
+let shown = 0;
+
+/** A sync the person can see tries a passing problem again; Retry and the quiet ones make a single attempt. */
+export function sync({ retries = true, visible = true } = {}): Promise<void> {
+  if (!canSync(get())) return Promise.resolve();
+  syncing ??= attempt(retries ? RETRY_DELAYS_MS : [], visible).finally(() => { syncing = null; });
+  return syncing;
+}
+
+async function attempt(delays: number[], visible: boolean) {
+  const show = (status: SyncStatus) => { if (visible) { clearTimeout(shown); set({ sync: status }); } };
+  show("syncing");
+  // What is being typed goes up too, and nothing that arrives can land on top of it.
+  await flush();
+  let outcome = await api.sync().catch(() => "failed" as const);
+  for (const delay of delays) {
+    if (outcome !== "retry") break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!canSync(get())) { outcome = "stopped"; break; }
+    outcome = await api.sync().catch(() => "failed" as const);
+  }
+  await refresh().catch(console.error);
+  await followOpenNote();
+  if (outcome === "done") {
+    show("synced");
+    if (visible) shown = window.setTimeout(() => set({ sync: "idle" }), SYNCED_SHOWN_MS);
+  } else show(outcome === "retry" || outcome === "failed" ? "failed" : "idle");
+}
+
+/** Shows the open note's new text when another device changed it. Something typed meanwhile stays, and `save` keeps both. */
+async function followOpenNote() {
+  const { session } = get();
+  const known = session && noteOf.get(session.key);
+  if (!session || !known || pending) return;
+  const now = allNotes(get()).find((n) => n.id === known.id);
+  if (!now) {
+    sessionKey++;
+    set({ session: null });
+    return openFirst();
+  }
+  if (now.updatedAt === known.updatedAt) return;
+  const note = await enqueue(() => api.getNote(known.id));
+  if (!note || pending || get().session?.key !== session.key) return;
+  const key = ++sessionKey;
+  noteOf.set(key, note);
+  set({ session: { key, noteId: note.id, body: note.body, doc: note.doc, isNew: false } });
+}
+
+/** Syncs, or finds out whether an account that can't yet has been approved. */
+export async function onOpened() {
+  if (canSync(get())) return sync();
+  if (!get().account.signedIn) return;
+  await api.refreshAccount().catch(console.error);
+  await refreshAccount();
+  await sync();
+}
+
+const FOCUS_SYNC_MS = 60_000;
+
+/** Coming back to the window counts as opening the app, unless it was only a moment. */
+export function onFocus() {
+  const last = get().account.sync.lastSyncAt ?? 0;
+  if (Date.now() - last > FOCUS_SYNC_MS) void onOpened();
+}
+export const onBlur = () => sync({ retries: false, visible: false });
+
+const page = () => ({ title: "Notenest", done: t("browser_done"), cancelled: t("browser_cancelled") });
+
+/** Both go through Google in the browser. Returns what went wrong, or null. */
+export async function signIn(): Promise<SignInResult | null> {
+  const result = await api.signIn(page()).catch(() => "serverFailed" as const);
+  await refreshAccount();
+  if (result === "ok") void sync();
+  return result === "ok" || result === "cancelled" ? null : result;
+}
+export async function requestSync(): Promise<SignInResult | null> {
+  const result = await api.requestSync(page()).catch(() => "serverFailed" as const);
+  await refreshAccount();
+  if (result === "ok") void sync();
+  return result === "ok" || result === "cancelled" ? null : result;
+}
+
+async function leavePriority() {
+  const { view } = get();
+  if (view.t === "list" && view.priority && !canSync(get())) await go({ t: "list" });
+}
+
+export async function signOut() {
+  await enqueue(api.signOut).catch(console.error);
+  set({ sync: "idle" });
+  await refreshAccount();
+  await leavePriority();
+}
+
+export async function deleteAccount(): Promise<boolean> {
+  const gone = await api.deleteAccount().catch(() => false);
+  set({ sync: "idle" });
+  await refreshAccount();
+  return gone;
+}
+
+export async function setSyncOn(on: boolean) {
+  if (!on) await api.stopSync();
+  await setSetting("syncOn", on);
+  if (on) return sync();
+  set({ sync: "idle" });
 }
 
 /* ---------- locked notes ---------- */
