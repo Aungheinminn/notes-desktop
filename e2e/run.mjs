@@ -29,7 +29,7 @@ function diagnose(app, stderr) {
     $image = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $image.Save('${file}')
-    Get-CimInstance Win32_Process | Where-Object Name -match 'notenest|msedgewebview2' | Format-List Name, ProcessId, CommandLine
+    Get-CimInstance Win32_Process | Where-Object Name -match 'notenest' | Format-List Name, ProcessId, CommandLine
     Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | Format-Table LocalAddress, State, OwningProcess
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'notenest' | Format-List Message
   `], { encoding: "utf8" });
@@ -193,7 +193,13 @@ async function takeUpdate() {
   await page.locator(".row", { hasText: "Update to 99.0.0" }).click();
   await shot(page, "update-ready");
   await page.locator("dialog").getByRole("button", { name: "Update now" }).click();
-  assert.equal(await Promise.race([old.exited, wait(60_000, "still running")]), 0, "the app makes way for the installer");
+  const ended = await Promise.race([old.exited, wait(60_000, "still running")]);
+  if (ended !== 0) {
+    await shot(page, "update-stuck");
+    console.error("the window says:", await page.locator("dialog, .toast").allTextContents(), old.errors);
+    diagnose(old.app, "");
+  }
+  assert.equal(ended, 0, "the app makes way for the installer");
   await old.browser.close().catch(() => {});
   const { browser, page: next } = await connect(null);
   await next.locator(".card", { hasText: "Weekend trip" }).waitFor();
