@@ -12,7 +12,7 @@ Tauri 2, React and TypeScript for the screens, Tiptap for the note editor, and R
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/lib/richdoc.ts`: the note format shared with Android. A change here has to be made in both apps.
 - `src/editor`: the editor. Each paragraph is one `line` node, matching a line of the Android format.
-- `src/i18n`: English and Burmese, taken from the Android app. Lines missing from `my.json` show in English.
+- `src/i18n`: English and Burmese, taken from the Android app. A test fails when a text is missing from `my.json`.
 
 Notes are kept in `%APPDATA%\com.aungheinmin.notenest\notes.db`.
 

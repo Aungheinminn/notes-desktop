@@ -13,7 +13,7 @@ function fill(text: string, args: (string | number)[]): string {
   return text.replace(/%(?:(\d)\$)?[sd]/g, (_, n?: string) => String(args[n ? Number(n) - 1 : next++] ?? ""));
 }
 
-/** Lines new to the desktop app have no Burmese yet, so they fall back to English. */
+/** Names that are the same in both languages are only in English. */
 export function t(key: keyof typeof en, ...args: (string | number)[]): string {
   const text = current === "my" ? (my as Partial<Record<string, string>>)[key] ?? en[key] : en[key];
   return fill(text, args);
