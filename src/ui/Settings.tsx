@@ -22,7 +22,7 @@ export function Dropdown<K extends "theme" | "language" | "sort" | "textSize" | 
   });
   return (
     <div className="sr">
-      <span className="l" id={`l-${setting}`}>{label}{hint && <small>{hint}</small>}</span>
+      <span className="l"><span id={`l-${setting}`}>{label}</span>{hint && <small>{hint}</small>}</span>
       <button className="dd" type="button" id={`dd-${setting}`} data-menu={`set-${setting}`} aria-haspopup="menu" aria-expanded={isOpen} aria-labelledby={`l-${setting} dd-${setting}`}
         onClick={(e) => open(e.currentTarget)}>
         <span>{choices.find(([v]) => v === value)?.[1]}</span><Icon name="Chevron" size={13} />
