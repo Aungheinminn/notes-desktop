@@ -1,9 +1,9 @@
-use notenest_core::{NewNote, Note, Result as StoreResult, Snapshot, Store};
+use notenest_core::{NewNote, Note, PinCheck, Result as StoreResult, Snapshot, Store, VaultStatus};
 use serde_json::Value;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::Notes;
+use crate::{security, Notes};
 
 fn with<T>(notes: &Notes, f: impl FnOnce(&mut Store) -> StoreResult<T>) -> Result<T, String> {
     let mut store = notes.0.lock().map_err(|e| e.to_string())?;
@@ -113,6 +113,77 @@ pub fn delete_label(notes: State<'_, Notes>, id: i64) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn set_setting(notes: State<'_, Notes>, key: String, value: Value) -> Result<(), String> {
     with(&notes, |s| s.set_setting(&key, &value))
+}
+
+#[tauri::command(async)]
+pub fn locked_notes(notes: State<'_, Notes>) -> Result<Vec<Note>, String> {
+    with(&notes, |s| s.locked_notes())
+}
+
+#[tauri::command(async)]
+pub fn lock_note(notes: State<'_, Notes>, id: i64) -> Result<Option<Note>, String> {
+    with(&notes, |s| s.lock_note(id))
+}
+
+#[tauri::command(async)]
+pub fn undo_lock(notes: State<'_, Notes>, id: i64, body: String, doc: Option<String>) -> Result<(), String> {
+    with(&notes, |s| s.undo_lock(id, body, doc))
+}
+
+#[tauri::command(async)]
+pub fn unlock_note(notes: State<'_, Notes>, id: i64) -> Result<(), String> {
+    with(&notes, |s| s.unlock_note(id))
+}
+
+#[tauri::command(async)]
+pub fn vault_status(notes: State<'_, Notes>) -> Result<VaultStatus, String> {
+    with(&notes, |s| s.vault_status())
+}
+
+#[tauri::command(async)]
+pub fn unlock_with_pin(notes: State<'_, Notes>, pin: String) -> Result<PinCheck, String> {
+    with(&notes, |s| s.unlock_with_pin(&pin))
+}
+
+#[tauri::command(async)]
+pub fn save_pin(notes: State<'_, Notes>, pin: String) -> Result<(), String> {
+    with(&notes, |s| s.save_pin(&pin))
+}
+
+#[tauri::command(async)]
+pub fn remove_pin(notes: State<'_, Notes>) -> Result<bool, String> {
+    with(&notes, |s| s.remove_pin())
+}
+
+#[tauri::command(async)]
+pub fn close_vault(notes: State<'_, Notes>) -> Result<(), String> {
+    with(&notes, |s| {
+        s.close_vault();
+        Ok(())
+    })
+}
+
+/// The store is only held before and after the prompt, so notes keep saving while Windows waits for an answer.
+/// Answers "ok", "unavailable", "cancelled" or "failed".
+#[tauri::command(async)]
+pub fn unlock_with_hello(notes: State<'_, Notes>) -> Result<String, String> {
+    let challenge = with(&notes, |s| s.device_challenge())?;
+    let secret = match security::hello_secret(&challenge, false) {
+        Ok(secret) => secret,
+        Err(e) => return Ok(e.to_string()),
+    };
+    let opened = with(&notes, |s| s.unlock_with_device(&secret))?;
+    Ok(if opened { "ok" } else { "failed" }.into())
+}
+
+/// Lets Windows Hello stand in for a forgotten PIN. Locked notes must be open. Answers like `unlock_with_hello`.
+#[tauri::command(async)]
+pub fn add_hello_copy(notes: State<'_, Notes>) -> Result<String, String> {
+    let challenge = with(&notes, |s| s.device_challenge())?;
+    match security::hello_secret(&challenge, true) {
+        Ok(secret) => with(&notes, |s| s.add_device_copy(&secret)).map(|()| "ok".into()),
+        Err(e) => Ok(e.to_string()),
+    }
 }
 
 /// Note text decides what gets opened, so only web and mail addresses ever reach the shell.

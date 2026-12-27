@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::vault::{is_sealed, Keys, Protect};
+
 const DEFAULT_FOLDER_ID: i64 = 1;
 const DELETED_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-const SCHEMA_VERSION: i64 = 1;
 
 /// Settings that follow the account through server sync; the rest stay on this PC.
 const SYNCED_SETTINGS: [&str; 7] = ["theme", "language", "sort", "groupByDate", "ruledLines", "noteColors", "textSize"];
@@ -15,7 +16,7 @@ const SYNCED_CHANGED_AT: &str = "syncedChangedAt";
 
 /// `uid` names a row across devices, since `id` is only unique on one. `updatedAt` moves for text alone because
 /// lists sort by it; `changedAt` moves for every change, which is what merging needs.
-const SCHEMA: &str = "
+const SCHEMA_1: &str = "
 CREATE TABLE folders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -54,6 +55,12 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT INTO folders (id, name, uid) VALUES (1, 'Notes', 'default');
 ";
 
+/// The keys of locked notes, each already encrypted; see `vault.rs`.
+const SCHEMA_2: &str = "CREATE TABLE vault (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
+
+/// Each brings the database one version on. Only ever add to the end.
+const MIGRATIONS: [&str; 2] = [SCHEMA_1, SCHEMA_2];
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database: {0}")]
@@ -62,6 +69,10 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("these notes were saved by a newer version of Notenest")]
     NewerSchema,
+    #[error("encryption: {0}")]
+    Crypto(&'static str),
+    #[error("locked notes are closed")]
+    VaultClosed,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -92,6 +103,8 @@ pub struct Note {
     pub deleted_at: Option<i64>,
     pub color: i64,
     pub priority: bool,
+    /// Hidden from every list, count and search; only the Locked notes list shows it.
+    pub locked: bool,
     pub labels: Vec<i64>,
 }
 
@@ -104,6 +117,7 @@ pub struct NewNote {
     pub pinned: bool,
     pub color: i64,
     pub priority: bool,
+    pub locked: bool,
     pub labels: Vec<i64>,
 }
 
@@ -116,8 +130,11 @@ pub struct Snapshot {
 }
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
     clock: Box<dyn Fn() -> i64 + Send>,
+    pub(crate) protect: Box<dyn Protect>,
+    /// Only while locked notes are open.
+    pub(crate) keys: Option<Keys>,
 }
 
 fn new_uid() -> String {
@@ -141,39 +158,42 @@ fn note_from(row: &Row) -> rusqlite::Result<Note> {
         deleted_at: row.get("deletedAt")?,
         color: row.get("color")?,
         priority: row.get("priority")?,
+        locked: row.get("locked")?,
         labels: labels.map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect()).unwrap_or_default(),
     })
 }
 
-const NOTE_COLUMNS: &str = "n.id, n.folderId, n.body, n.createdAt, n.updatedAt, n.pinned, n.deletedAt, n.color, n.priority,
+const NOTE_COLUMNS: &str = "n.id, n.folderId, n.body, n.createdAt, n.updatedAt, n.pinned, n.deletedAt, n.color, n.priority, n.locked,
     (SELECT group_concat(labelId) FROM note_labels WHERE noteId = n.id) AS labelIds";
 const LIST_DOC: &str = "CASE WHEN instr(n.doc, '\"colors\"') > 0 THEN n.doc END AS doc";
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Store> {
-        Self::with(Connection::open(path)?, Box::new(system_clock))
+    pub fn open(path: &Path, protect: Box<dyn Protect>) -> Result<Store> {
+        Self::with(Connection::open(path)?, protect, Box::new(system_clock))
     }
 
-    fn with(mut db: Connection, clock: Box<dyn Fn() -> i64 + Send>) -> Result<Store> {
+    fn with(mut db: Connection, protect: Box<dyn Protect>, clock: Box<dyn Fn() -> i64 + Send>) -> Result<Store> {
         db.pragma_update(None, "foreign_keys", true)?;
         db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > SCHEMA_VERSION {
+        let done = usize::try_from(version).unwrap_or(0);
+        if done > MIGRATIONS.len() {
             return Err(Error::NewerSchema);
         }
-        if version == 0 {
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(done) {
             let tx = db.transaction()?;
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", i as i64 + 1)?;
             tx.commit()?;
         }
-        Ok(Store { db, clock })
+        Ok(Store { db, clock, protect, keys: None })
     }
 
     fn now(&self) -> i64 {
         (self.clock)()
     }
 
+    /// Everything but locked notes. Ones in Recently Deleted are listed there without their text.
     pub fn snapshot(&self) -> Result<Snapshot> {
         let folders = self
             .db
@@ -185,11 +205,12 @@ impl Store {
             .prepare("SELECT id, name FROM labels ORDER BY name COLLATE NOCASE, id")?
             .query_map([], |r| Ok(Label { id: r.get(0)?, name: r.get(1)? }))?
             .collect::<rusqlite::Result<_>>()?;
-        let notes = self
+        let mut notes: Vec<Note> = self
             .db
-            .prepare(&format!("SELECT {NOTE_COLUMNS}, {LIST_DOC} FROM notes n WHERE n.locked = 0"))?
+            .prepare(&format!("SELECT {NOTE_COLUMNS}, {LIST_DOC} FROM notes n WHERE n.locked = 0 OR n.deletedAt IS NOT NULL"))?
             .query_map([], note_from)?
             .collect::<rusqlite::Result<_>>()?;
+        notes.iter_mut().filter(|n| n.locked).for_each(conceal);
         Ok(Snapshot { folders, labels, notes, settings: self.settings()? })
     }
 
@@ -217,25 +238,64 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    /// One note with its full doc.
-    pub fn note(&self, id: i64) -> Result<Option<Note>> {
-        let sql = format!("SELECT {NOTE_COLUMNS}, n.doc FROM notes n WHERE n.id = ?1 AND n.locked = 0");
+    /// The Locked notes list, with its text readable.
+    pub fn locked_notes(&self) -> Result<Vec<Note>> {
+        if self.keys.is_none() && self.vault_exists()? {
+            return Err(Error::VaultClosed);
+        }
+        let mut notes: Vec<Note> = self
+            .db
+            .prepare(&format!("SELECT {NOTE_COLUMNS}, n.doc FROM notes n WHERE n.locked = 1 AND n.deletedAt IS NULL"))?
+            .query_map([], note_from)?
+            .collect::<rusqlite::Result<_>>()?;
+        // A note no key here opens stays out of the list, as on Android.
+        notes.retain_mut(|n| self.reveal(n).is_ok());
+        for note in &mut notes {
+            note.doc = note.doc.take().filter(|doc| doc.contains("\"colors\""));
+        }
+        Ok(notes)
+    }
+
+    fn reveal(&self, note: &mut Note) -> Result<()> {
+        if is_sealed(&note.body) {
+            (note.body, note.doc) = self.unseal(&note.body, note.doc.as_deref())?;
+        }
+        Ok(())
+    }
+
+    fn raw(&self, id: i64) -> Result<Option<Note>> {
+        let sql = format!("SELECT {NOTE_COLUMNS}, n.doc FROM notes n WHERE n.id = ?1");
         Ok(self.db.query_row(&sql, [id], note_from).optional()?)
     }
 
+    /// One note with its full doc. A locked one in Recently Deleted comes without its text.
+    pub fn note(&self, id: i64) -> Result<Option<Note>> {
+        let Some(mut note) = self.raw(id)? else { return Ok(None) };
+        if note.locked && note.deleted_at.is_some() {
+            conceal(&mut note);
+        } else {
+            self.reveal(&mut note)?;
+        }
+        Ok(Some(note))
+    }
+
     fn listed(&self, id: i64) -> Result<Option<Note>> {
-        let sql = format!("SELECT {NOTE_COLUMNS}, {LIST_DOC} FROM notes n WHERE n.id = ?1 AND n.locked = 0");
-        Ok(self.db.query_row(&sql, [id], note_from).optional()?)
+        let mut note = self.note(id)?;
+        if let Some(note) = &mut note {
+            note.doc = note.doc.take().filter(|doc| doc.contains("\"colors\""));
+        }
+        Ok(note)
     }
 
     pub fn create_note(&mut self, new: &NewNote) -> Result<Option<Note>> {
         let now = self.now();
+        let (body, doc) = if new.locked { self.seal(&new.body, new.doc.as_deref())? } else { (new.body.clone(), new.doc.clone()) };
         let tx = self.db.transaction()?;
         // The folder may have been deleted while the note was still an unsaved draft.
         tx.execute(
-            "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, color, priority, uid)
-             VALUES (coalesce((SELECT id FROM folders WHERE id = ?1), ?2), ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8, ?9)",
-            params![new.folder_id, DEFAULT_FOLDER_ID, new.body, new.doc, now, new.pinned, new.color, new.priority, new_uid()],
+            "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, color, priority, locked, uid)
+             VALUES (coalesce((SELECT id FROM folders WHERE id = ?1), ?2), ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![new.folder_id, DEFAULT_FOLDER_ID, body, doc, now, new.pinned, new.color, new.priority, new.locked, new_uid()],
         )?;
         let id = tx.last_insert_rowid();
         for label in &new.labels {
@@ -247,18 +307,52 @@ impl Store {
 
     /// Leaves the dates alone when nothing changed, so opening a note doesn't move it to the top.
     pub fn save_note(&mut self, id: i64, body: &str, doc: Option<&str>) -> Result<Option<Note>> {
-        self.db.execute(
-            "UPDATE notes SET body = ?2, doc = ?3, updatedAt = ?4, changedAt = ?4
-             WHERE id = ?1 AND locked = 0 AND (body != ?2 OR doc IS NOT ?3)",
-            params![id, body, doc, self.now()],
-        )?;
+        let Some(current) = self.note(id)? else { return Ok(None) };
+        if current.locked && current.deleted_at.is_some() {
+            return self.listed(id);
+        }
+        if (current.body.as_str(), current.doc.as_deref()) != (body, doc) {
+            let (body, doc) = if current.locked { self.seal(body, doc)? } else { (body.to_owned(), doc.map(str::to_owned)) };
+            let now = self.now();
+            self.db.execute("UPDATE notes SET body = ?2, doc = ?3, updatedAt = ?4, changedAt = ?4 WHERE id = ?1", params![id, body, doc, now])?;
+        }
         self.listed(id)
     }
 
     /// For notes left empty, which skip Recently Deleted.
     pub fn discard_note(&mut self, id: i64) -> Result<()> {
-        self.db.execute("DELETE FROM notes WHERE id = ?1 AND deletedAt IS NULL AND locked = 0", [id])?;
+        // A locked note reads as empty while the vault is closed; that must never count as left empty.
+        if self.raw(id)?.is_some_and(|n| n.locked) && self.keys.is_none() {
+            return Err(Error::VaultClosed);
+        }
+        self.db.execute("DELETE FROM notes WHERE id = ?1 AND deletedAt IS NULL", [id])?;
         Ok(())
+    }
+
+    fn write_locked(&mut self, id: i64, (body, doc): (String, Option<String>), locked: bool) -> Result<()> {
+        let now = self.now();
+        self.db.execute("UPDATE notes SET body = ?2, doc = ?3, locked = ?4, changedAt = ?5 WHERE id = ?1", params![id, body, doc, locked, now])?;
+        Ok(())
+    }
+
+    /// Seals and hides a note. Needs no PIN, since sealing only takes the public key. Returns it as it was, for
+    /// `undo_lock`.
+    pub fn lock_note(&mut self, id: i64) -> Result<Option<Note>> {
+        let Some(before) = self.raw(id)?.filter(|n| !n.locked) else { return Ok(None) };
+        let sealed = self.seal(&before.body, before.doc.as_deref())?;
+        self.write_locked(id, sealed, true)?;
+        Ok(Some(before))
+    }
+
+    pub fn undo_lock(&mut self, id: i64, body: String, doc: Option<String>) -> Result<()> {
+        self.write_locked(id, (body, doc), false)
+    }
+
+    /// Only works while locked notes are open.
+    pub fn unlock_note(&mut self, id: i64) -> Result<()> {
+        let Some(note) = self.raw(id)?.filter(|n| n.locked) else { return Ok(()) };
+        let plain = self.unseal(&note.body, note.doc.as_deref())?;
+        self.write_locked(id, plain, false)
     }
 
     pub fn set_pinned(&mut self, id: i64, pinned: bool) -> Result<()> {
@@ -368,6 +462,12 @@ impl Store {
     }
 }
 
+/// Takes out what a list may not show of a locked note.
+fn conceal(note: &mut Note) {
+    note.body.clear();
+    note.doc = None;
+}
+
 /// Does nothing if the label was deleted meanwhile, such as one picked for a note that wasn't saved yet.
 fn attach(db: &Connection, note_id: i64, label_id: i64) -> Result<()> {
     db.execute(
@@ -385,13 +485,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::vault::tests::FakeProtect;
+    use crate::vault::PinCheck;
 
     const DAY: i64 = 24 * 60 * 60 * 1000;
 
     fn store() -> (Store, Arc<AtomicI64>) {
         let now = Arc::new(AtomicI64::new(100 * DAY));
         let read = now.clone();
-        (Store::with(Connection::open_in_memory().unwrap(), Box::new(move || read.load(Ordering::SeqCst))).unwrap(), now)
+        (Store::with(Connection::open_in_memory().unwrap(), Box::new(FakeProtect), Box::new(move || read.load(Ordering::SeqCst))).unwrap(), now)
     }
 
     fn add(s: &mut Store, body: &str, folder_id: i64) -> i64 {
@@ -548,10 +650,107 @@ mod tests {
     #[test]
     fn notes_survive_reopening_the_file() {
         let path = std::env::temp_dir().join(format!("notenest-{}.db", new_uid()));
-        add(&mut Store::open(&path).unwrap(), "Kept", 1);
-        assert_eq!(Store::open(&path).unwrap().snapshot().unwrap().notes[0].body, "Kept");
+        add(&mut Store::open(&path, Box::new(FakeProtect)).unwrap(), "Kept", 1);
+        assert_eq!(Store::open(&path, Box::new(FakeProtect)).unwrap().snapshot().unwrap().notes[0].body, "Kept");
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
         }
+    }
+
+    #[test]
+    fn a_database_from_the_first_version_gets_the_vault_table() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA_1).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        let mut s = Store::with(db, Box::new(FakeProtect), Box::new(system_clock)).unwrap();
+        s.save_pin("1234").unwrap();
+        assert!(s.vault_exists().unwrap());
+    }
+
+    fn with_pin() -> (Store, Arc<AtomicI64>) {
+        let (mut s, now) = store();
+        s.save_pin("1234").unwrap();
+        (s, now)
+    }
+
+    fn stored(s: &Store, id: i64) -> String {
+        s.db.query_row("SELECT body || coalesce(doc, '') FROM notes WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    fn bodies(notes: Vec<Note>) -> Vec<String> {
+        notes.into_iter().map(|n| n.body).collect()
+    }
+
+    #[test]
+    fn a_locked_note_is_sealed_and_only_in_the_locked_list() {
+        let (mut s, _) = with_pin();
+        let secret = add(&mut s, "Bank PIN\nsunflower", 1);
+        add(&mut s, "Groceries", 1);
+        s.close_vault();
+        s.lock_note(secret).unwrap();
+
+        assert!(is_sealed(&stored(&s, secret)) && !stored(&s, secret).contains("sunflower"));
+        assert_eq!(bodies(s.snapshot().unwrap().notes), ["Groceries"]);
+        assert!(matches!(s.locked_notes(), Err(Error::VaultClosed)));
+        assert!(matches!(s.note(secret), Err(Error::VaultClosed)));
+
+        assert_eq!(s.unlock_with_pin("1234").unwrap(), PinCheck::Right);
+        assert_eq!(bodies(s.locked_notes().unwrap()), ["Bank PIN\nsunflower"]);
+        s.unlock_note(secret).unwrap();
+        assert_eq!(bodies(s.locked_notes().unwrap()), [""; 0]);
+        assert_eq!(stored(&s, secret), "Bank PIN\nsunflower");
+    }
+
+    #[test]
+    fn edits_to_a_locked_note_stay_sealed_and_need_the_vault_open() {
+        let (mut s, now) = with_pin();
+        let id = add(&mut s, "Diary", 1);
+        s.lock_note(id).unwrap();
+        now.fetch_add(DAY, Ordering::SeqCst);
+        assert_eq!(s.save_note(id, "Diary", None).unwrap().unwrap().updated_at, 100 * DAY);
+        s.save_note(id, "Diary\nToday", Some("{\"plain\":1}")).unwrap();
+        assert!(!stored(&s, id).contains("Today") && !stored(&s, id).contains("plain"));
+
+        s.close_vault();
+        assert!(s.save_note(id, "Overwritten", None).is_err());
+        assert!(s.discard_note(id).is_err());
+        s.unlock_with_pin("1234").unwrap();
+        let note = s.note(id).unwrap().unwrap();
+        assert_eq!((note.body.as_str(), note.doc.as_deref()), ("Diary\nToday", Some("{\"plain\":1}")));
+    }
+
+    #[test]
+    fn a_note_started_in_the_locked_list_is_sealed_from_its_first_save() {
+        let (mut s, _) = with_pin();
+        let new = NewNote { folder_id: 1, body: "Diary".into(), locked: true, ..Default::default() };
+        let note = s.create_note(&new).unwrap().unwrap();
+        assert_eq!(note.body, "Diary");
+        assert!(is_sealed(&stored(&s, note.id)));
+    }
+
+    #[test]
+    fn undoing_a_lock_puts_the_note_back_without_the_pin() {
+        let (mut s, _) = with_pin();
+        let id = add(&mut s, "Plan", 1);
+        s.close_vault();
+        let before = s.lock_note(id).unwrap().unwrap();
+        s.undo_lock(id, before.body, before.doc).unwrap();
+        assert_eq!(bodies(s.snapshot().unwrap().notes), ["Plan"]);
+    }
+
+    #[test]
+    fn a_deleted_locked_note_hides_its_text_and_stays_locked_when_restored() {
+        let (mut s, _) = with_pin();
+        let id = add(&mut s, "Secret", 1);
+        s.lock_note(id).unwrap();
+        s.delete_note(id).unwrap();
+        let listed = s.snapshot().unwrap().notes.remove(0);
+        assert!(listed.locked && listed.body.is_empty());
+        assert_eq!(s.note(id).unwrap().unwrap().body, "");
+        s.save_note(id, "", None).unwrap();
+
+        s.restore_note(id).unwrap();
+        assert!(s.snapshot().unwrap().notes.is_empty());
+        assert_eq!(bodies(s.locked_notes().unwrap()), ["Secret"]);
     }
 }

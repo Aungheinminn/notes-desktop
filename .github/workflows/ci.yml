@@ -30,6 +30,21 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cargo test -p notenest-core
         working-directory: src-tauri
+      - name: Check that locked notes cross over with Android
+        if: ${{ !cancelled() }}
+        working-directory: src-tauri
+        env:
+          INTEROP_DIR: ${{ runner.temp }}/interop
+        run: |
+          java core/interop/AndroidSeal.java seal "$INTEROP_DIR"
+          cargo test -p notenest-core notes_cross_over_with_android -- --ignored
+          java core/interop/AndroidSeal.java open "$INTEROP_DIR"
+      - name: Type-check the Windows-only code
+        if: ${{ !cancelled() }}
+        working-directory: src-tauri
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo check -p notenest-winsec --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:

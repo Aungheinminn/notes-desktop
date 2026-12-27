@@ -1,4 +1,5 @@
 mod commands;
+mod security;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,7 +17,7 @@ fn open_store(app: &tauri::App) -> Result<Store, String> {
         None => app.path().app_data_dir().map_err(|e| e.to_string())?,
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut store = Store::open(&dir.join("notes.db")).map_err(|e| e.to_string())?;
+    let mut store = Store::open(&dir.join("notes.db"), Box::new(security::WindowsAccount)).map_err(|e| e.to_string())?;
     store.purge_expired().map_err(|e| e.to_string())?;
     Ok(store)
 }
@@ -59,6 +60,17 @@ pub fn run() {
             commands::rename_label,
             commands::delete_label,
             commands::set_setting,
+            commands::locked_notes,
+            commands::lock_note,
+            commands::undo_lock,
+            commands::unlock_note,
+            commands::vault_status,
+            commands::unlock_with_pin,
+            commands::save_pin,
+            commands::remove_pin,
+            commands::close_vault,
+            commands::unlock_with_hello,
+            commands::add_hello_copy,
             commands::open_link,
         ])
         .run(tauri::generate_context!())
