@@ -31,7 +31,7 @@ pub(crate) struct BackupName {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Backup {
-    format: i64,
+    pub format: i64,
     pub exported_at: i64,
     /// Names the key pair that sealed the locked notes; None when there are none.
     #[serde(default)]
