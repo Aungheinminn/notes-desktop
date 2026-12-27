@@ -41,7 +41,7 @@ Nothing has to be installed locally.
 
 ## Updates
 
-The app looks for a newer version when it opens and every six hours, by reading `latest.json` from the newest GitHub release. It installs only what is signed with the key whose public half is in `tauri.conf.json`.
+The app looks for a newer version once each time it opens, and from Settings → About, by reading `latest.json` from the newest GitHub release. It installs only what is signed with the key whose public half is in `tauri.conf.json`.
 
 The private key and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Locally they live in `release-key/`, which is git-ignored. After cloning, turn on the hook that refuses to commit key files even when staged with `git add -f`:
 

@@ -206,7 +206,7 @@ export async function start() {
     await openFirst();
     void onOpened();
     scheduleAutoBackup();
-    scheduleUpdateChecks();
+    checkForUpdateOnOpen();
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -484,13 +484,9 @@ export async function checkForUpdate(): Promise<boolean> {
   return found !== null;
 }
 
-const UPDATE_CHECK_MS = 6 * 3_600_000;
-
-/** Being offline is nothing to tell anyone about; the next check comes by itself. */
-function scheduleUpdateChecks() {
-  const check = () => void checkForUpdate().catch(() => {});
-  setTimeout(check, 5_000);
-  setInterval(check, UPDATE_CHECK_MS);
+/** Once, a moment after the app opens. Being offline is nothing to tell anyone about. */
+function checkForUpdateOnOpen() {
+  setTimeout(() => void checkForUpdate().catch(() => {}), 5_000);
 }
 
 /* ---------- automatic backup ---------- */
