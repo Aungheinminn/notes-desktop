@@ -32,7 +32,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (key === "n") {
     e.preventDefault();
     closeMenu();
-    if (e.shiftKey) newFolder(); else void newNote();
+    if (e.shiftKey) newFolder(); else newNote();
   } else if (e.shiftKey && key === "l") {
     e.preventDefault();
     closeMenu();

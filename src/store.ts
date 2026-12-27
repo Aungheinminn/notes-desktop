@@ -78,11 +78,12 @@ function enqueue<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-let pending: { key: number; read: () => Content } | null = null;
+/** What was typed and isn't saved yet, by the stay it was typed in. */
+const pending = new Map<number, () => Content>();
 let timer = 0;
 
 export function contentChanged(key: number, read: () => Content) {
-  pending = { key, read };
+  pending.set(key, read);
   clearTimeout(timer);
   timer = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
 }
@@ -90,29 +91,31 @@ export function contentChanged(key: number, read: () => Content) {
 /** Saves what was typed. False when it couldn't, and then the text stays queued for the next try. */
 export function flush(): Promise<boolean> {
   clearTimeout(timer);
-  const work = pending;
-  pending = null;
-  if (!work) return enqueue(async () => true);
-  const content = work.read();
+  // Read now, because by the time the save's turn comes the editor may be showing another note.
+  const { draft } = get();
+  const work = [...pending].map(([key, read]) => ({ key, content: read(), draft }));
+  pending.clear();
   return enqueue(async () => {
-    try {
-      await save(work.key, content);
-      set((s) => ({ account: { ...s.account, sync: { ...s.account.sync, hasChanges: true } } }));
-      return true;
-    } catch (e) {
-      console.error(e);
-      pending ??= { key: work.key, read: () => content };
-      toast(t("save_failed"), t("retry"), () => void flush());
-      return false;
+    let saved = true;
+    for (const { key, content, draft } of work) {
+      try {
+        await save(key, content, draft);
+        set((s) => ({ account: { ...s.account, sync: { ...s.account.sync, hasChanges: true } } }));
+      } catch (e) {
+        console.error(e);
+        saved = false;
+        if (!pending.has(key)) pending.set(key, () => content);
+        toast(t("save_failed"), t("retry"), () => void flush());
+      }
     }
+    return saved;
   });
 }
 
 /** The note each stay in the editor writes to, as last read or saved. It outlives the stay, so a last save still knows where to go. */
 const noteOf = new Map<number, Note>();
 
-async function save(key: number, { body, doc }: Content) {
-  const { draft } = get();
+async function save(key: number, { body, doc }: Content, draft: Note | null) {
   const known = noteOf.get(key);
   if (known) {
     const saved = await api.saveNote(known.id, body, doc, known.updatedAt);
@@ -128,7 +131,7 @@ async function save(key: number, { body, doc }: Content) {
   const saved = await api.createNote({ ...draft, body, doc });
   if (!saved) return;
   noteOf.set(key, saved);
-  set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: null, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+  set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: s.session?.key === key ? null : s.draft, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
 }
 
 /** The note was deleted on another device while it was being typed in, so what was typed becomes a new note. */
@@ -249,8 +252,15 @@ async function leaveLocked(next: View) {
 
 export const setColorFilter = (color: number) => set({ color });
 
-export async function newNote() {
-  if (!(await leave())) return;
+/** Opens at once and leaves the last note behind it, so the first letters typed never go missing. */
+export function newNote() {
+  const last = openedNote(get());
+  const text = pending.get(get().session?.key ?? -1)?.().body ?? last?.body ?? "";
+  void flush();
+  if (last && last.deletedAt === null && !text.trim()) {
+    if (last.id !== DRAFT_ID) void enqueue(() => api.discardNote(last.id)).catch(console.error);
+    set((s) => ({ notes: s.notes.filter((n) => n.id !== last.id), lockedNotes: s.lockedNotes.filter((n) => n.id !== last.id) }));
+  }
   const current = get().view;
   const locked = current.t === "locked";
   const view: View = current.t === "list" || locked ? current : { t: "list" };
@@ -374,7 +384,7 @@ async function attempt(delays: number[], visible: boolean) {
 async function followOpenNote() {
   const { session } = get();
   const known = session && noteOf.get(session.key);
-  if (!session || !known || pending) return;
+  if (!session || !known || pending.has(session.key)) return;
   const now = allNotes(get()).find((n) => n.id === known.id);
   if (!now) {
     sessionKey++;
@@ -383,7 +393,7 @@ async function followOpenNote() {
   }
   if (now.updatedAt === known.updatedAt) return;
   const note = await enqueue(() => api.getNote(known.id));
-  if (!note || pending || get().session?.key !== session.key) return;
+  if (!note || pending.has(session.key) || get().session?.key !== session.key) return;
   const key = ++sessionKey;
   noteOf.set(key, note);
   set({ session: { key, noteId: note.id, body: note.body, doc: note.doc, isNew: false } });

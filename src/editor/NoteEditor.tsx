@@ -1,6 +1,6 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
-import { useMemo, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { api, type Note } from "../api";
 import { t } from "../i18n";
 import { editorDate, noteTitle } from "../lib/notes";
@@ -43,13 +43,15 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
     extensions: useMemo(() => extensions((url) => { api.openLink(url).catch(() => toast(t("action_failed"))); }), []),
     content: initial,
     editable: !readOnly,
-    autofocus: session.isNew ? "start" : false,
     enableInputRules: false,
     enablePasteRules: false,
     editorProps: { attributes: { class: "ed", role: "textbox", "aria-multiline": "true", "aria-label": t("notes"), spellcheck: "false" } },
     onFocus: () => { touched.current = true; },
     onUpdate: ({ editor: e, transaction }) => { if (transaction.docChanged) contentChanged(session.key, () => content(e as Editor)); },
   });
+
+  // Not the editor's own autofocus, which waits a frame and would miss a key typed right away.
+  useLayoutEffect(() => { if (session.isNew) editor.view.focus(); }, [editor]);
 
   const names = labels.filter((l) => note.labels.includes(l.id));
   const toEnd = () => {

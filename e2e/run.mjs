@@ -206,6 +206,22 @@ try {
   await shot(page, "home");
   check("opens the first note with its table and drawing");
 
+  await page.locator(".ed").getByText("Costs").click();
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Quick");
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Second");
+  await card("Quick").waitFor();
+  await card("Second").waitFor();
+  await card("Quick").click();
+  assert.deepEqual(await ed.locator(".ln").allTextContents(), ["Quick"]);
+  for (const name of ["Quick", "Second"]) {
+    await card(name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await card(name).waitFor({ state: "detached" });
+  }
+  check("two notes typed one right after the other, with no letter lost");
+
   await page.keyboard.press("Control+n");
   await page.keyboard.type("Shopping");
   await page.keyboard.press("Enter");

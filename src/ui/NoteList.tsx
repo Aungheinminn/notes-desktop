@@ -113,7 +113,7 @@ export function NoteList() {
         <div className="lt">
           <h2>{title}</h2>
           {!isDeleted && <button className="ib ac nar" type="button" aria-label={t("search")} title={`${t("search")} (Ctrl+K)`} onClick={openSearch}><Icon name="Search" /></button>}
-          {!isDeleted && <button className="ib ac nar" type="button" aria-label={t("new_note")} title={`${t("new_note")} (Ctrl+N)`} onClick={() => void newNote()}><Icon name="Compose" /></button>}
+          {!isDeleted && <button className="ib ac nar" type="button" aria-label={t("new_note")} title={`${t("new_note")} (Ctrl+N)`} onClick={newNote}><Icon name="Compose" /></button>}
           {isDeleted && notes.length > 0 && (
             <button className="link" type="button" onClick={() => confirm(tn("empty_recently_deleted_title", notes.length), t("empty_recently_deleted_message"), t("delete"), () => void emptyDeleted())}>{t("empty")}</button>
           )}

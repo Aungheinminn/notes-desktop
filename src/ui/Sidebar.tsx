@@ -76,7 +76,7 @@ export function Sidebar() {
   return (
     <nav className="side">
       <div className="nrow">
-        <button className="newn" type="button" onClick={() => void newNote()}><Icon name="Compose" />{t("new_note")}<kbd>Ctrl+N</kbd></button>
+        <button className="newn" type="button" onClick={newNote}><Icon name="Compose" />{t("new_note")}<kbd>Ctrl+N</kbd></button>
         <button className="srch" type="button" aria-label={t("search")} title={`${t("search")} (Ctrl+K)`} onClick={openSearch}><Icon name="Search" /></button>
       </div>
       <div className="side-s">
