@@ -373,7 +373,7 @@ impl Store {
         let new_pin = match pin {
             Some(pin) if !exists => {
                 let salt = random::<16>();
-                Some((salt, aes_seal(&self.pin_key(&salt, pin)?, &unlock[..])?))
+                Some((salt, aes_seal(&*self.pin_key(&salt, pin)?, &unlock[..])?))
             }
             _ if !exists => return Err(Error::Crypto("a PIN is needed to keep the new key")),
             _ => None,
@@ -423,7 +423,7 @@ impl Store {
         let unlock: Key = Zeroizing::new(random());
         let salt = random::<16>();
         let pin_wrap = match (&old.pin, has_pin) {
-            (Some(pin), true) => Some(aes_seal(&self.pin_key(&salt, pin)?, &unlock[..])?),
+            (Some(pin), true) => Some(aes_seal(&*self.pin_key(&salt, pin)?, &unlock[..])?),
             _ => None,
         };
         let now = self.now();
