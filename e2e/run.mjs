@@ -43,7 +43,10 @@ async function launch() {
 
 function spawnApp() {
   const app = spawn(exe, [], {
-    env: { ...process.env, NOTENEST_DATA_DIR: data, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") },
+    env: {
+      ...process.env, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url,
+      ...(data && { NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
+    },
   });
   return app;
 }
@@ -184,8 +187,13 @@ async function backUp(page) {
 /** Takes an update the way a person would, and finds everything still there in the new version. */
 async function takeUpdate() {
   if (!process.env.NOTENEST_NEXT_SETUP) return console.log("skip the update: this run has no newer version to install");
+  // Where a person's notes are. The installer opens the new version without any of the test's settings.
+  data = null;
   const old = await launch();
   const { page } = old;
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Written before the update");
+  await page.locator(".card", { hasText: "Written before" }).waitFor();
   await page.locator(".row", { hasText: "Settings" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
   await page.locator(".toast", { hasText: "You have the latest version" }).waitFor();
@@ -203,13 +211,13 @@ async function takeUpdate() {
   assert.equal(ended, 0, "the app makes way for the installer");
   await old.browser.close().catch(() => {});
   const { browser, page: next } = await connect(null);
-  await next.locator(".card", { hasText: "Weekend trip" }).waitFor();
+  await next.locator(".ed").getByText("Written before the update").waitFor().catch(async (e) => { await shot(next, "after-the-update-failed"); throw e; });
   await next.locator(".row", { hasText: "Settings" }).click();
   await next.getByText("Version 99.0.0").waitFor();
   await next.getByText("Version 99.0.0").scrollIntoViewIfNeeded();
   await shot(next, "after-the-update");
   await browser.close().catch(() => {});
-  check("an update downloads, installs and opens again with every note still there");
+  check("an update downloads, installs and opens again as the new version, with the notes still there");
 }
 
 /** Another PC with nothing on it, signed in to the same Google account but without sync. */
