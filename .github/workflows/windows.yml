@@ -98,9 +98,9 @@ jobs:
         run: |
           $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddDays(1)
           $password = ConvertTo-SecureString 'test' -AsPlainText -Force
-          Export-PfxCertificate $cert -FilePath "$env:RUNNER_TEMP\localhost.pfx" -Password $password | Out-Null
-          Export-Certificate $cert -FilePath "$env:RUNNER_TEMP\localhost.cer" | Out-Null
-          Import-Certificate "$env:RUNNER_TEMP\localhost.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\localhost.pfx" -Password $password | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\localhost.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\localhost.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
           "TEST_CERTIFICATE=$env:RUNNER_TEMP\localhost.pfx" >> $env:GITHUB_ENV
       - name: Use the installed app
         run: npm run e2e
