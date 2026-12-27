@@ -33,6 +33,10 @@ Nothing has to be installed locally.
 - **CI** checks types and runs the unit tests on every push to `main`. It uploads `package-lock.json` and `Cargo.lock`, to commit after a dependency changes.
 - **Windows** (run by hand from the Actions tab) builds the installer, installs it, uses the app like a person would and uploads the installer and screenshots.
 
+## Releasing
+
+Set the version in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, write `.github/release-notes.md`, and push a tag such as `v0.2.0`. The Windows workflow builds and tests the installer and only then publishes the release.
+
 ## Not built yet
 
 Google Drive backup.
