@@ -135,6 +135,10 @@ export const api = {
   copySecret: (text: string) => invoke<number | null>("copy_secret", { text }),
   clearClipboard: (copied: number) => invoke<void>("clear_clipboard", { copied }),
   checkUpdate: () => invoke<{ version: string } | null>("check_update"),
+  /** Names the task on the app's taskbar and Start menu. */
+  setNewNoteTask: (title: string) => invoke<void>("set_new_note_task", { title }),
+  /** Whether that task was chosen since this was last asked. */
+  takeNewNote: () => invoke<boolean>("take_new_note"),
   installUpdate: () => invoke<void>("install_update"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 };

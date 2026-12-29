@@ -8,13 +8,19 @@ Tauri 2, React and TypeScript for the screens, Tiptap for the note editor, and R
 
 - `src-tauri/core`: the notes database, with the same tables and rules as the Android app. No Tauri in it, so its tests run anywhere.
 - `src-tauri/net`: Google sign-in through the browser, and the calls to the [backend](https://github.com/Aungheinminn/notes-backend).
-- `src-tauri/winsec`: what only Windows can do: encryption tied to the account, and Windows Hello.
+- `src-tauri/winsec`: what only Windows can do: encryption tied to the account, Windows Hello, and the taskbar's tasks.
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/lib/richdoc.ts`: the note format shared with Android. A change here has to be made in both apps.
 - `src/editor`: the editor. Each paragraph is one `line` node, matching a line of the Android format.
+- `src/lib/find.ts`: which letters count as a match in Find in note, the same as on Android. The marks are the editor's decorations (`src/editor/find.ts`), so they are never saved.
 - `src/i18n`: English and Burmese, taken from the Android app. A test fails when a text is missing from `my.json`.
 
 Notes are kept in `%APPDATA%\com.aungheinmin.notenest\notes.db`.
+
+## Keys and shortcuts
+
+- **Ctrl+F** finds in the open note, and **Ctrl+K** searches all notes. Enter and F3 go to the next match, Shift goes back, and Esc closes. Editing the note keeps the search.
+- **Ctrl+N** starts a note. So does New Note on the app's right-click menu on the taskbar and in Start, which runs the app with `--new-note` whether it is open or not. Windows shows that menu only when its app ID is the one on the installer's shortcut; both are the `identifier` in `tauri.conf.json`.
 
 ## Locked notes
 

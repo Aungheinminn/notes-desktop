@@ -1,4 +1,4 @@
-//! What locked notes need from Windows: encryption tied to the account, and Windows Hello. Kept apart from the app so
+//! What only Windows can do: encryption tied to the account, Windows Hello, and the taskbar's tasks. Kept apart from the app so
 //! it can be type-checked for Windows on any machine.
 
 use std::fmt;
@@ -31,15 +31,23 @@ mod imp {
     use std::time::Duration;
 
     use sha2::{Digest, Sha256};
-    use windows::core::{h, w, Array, Result, HSTRING, PCWSTR};
+    use windows::core::{h, w, Array, Interface, Result, HSTRING, PCWSTR};
     use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
     use windows::Security::Credentials::{KeyCredentialCreationOption, KeyCredentialManager, KeyCredentialStatus};
     use windows::Security::Cryptography::CryptographicBuffer;
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::Win32::UI::Shell::{
+        DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, SetCurrentProcessExplicitAppUserModelID, ShellLink,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
 
     use super::HelloError;
@@ -125,6 +133,45 @@ mod imp {
                 let _ = CloseClipboard();
             }
         }
+    }
+
+    /// Ties the window to the shortcut the installer made, which carries the same ID. Without it, an app opened some
+    /// other way would sit apart on the taskbar, without its tasks. Call before there is a window.
+    pub fn set_app_id(id: &str) {
+        let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) };
+    }
+
+    /// Puts one task on the app's right-click menu on the taskbar and in Start, which opens the app with `argument`.
+    pub fn set_task(app_id: &str, title: &str, argument: &str) -> Result<()> {
+        let (app_id, title, argument) = (HSTRING::from(app_id), title.to_owned(), HSTRING::from(argument));
+        let exe = HSTRING::from(std::env::current_exe()?.as_path());
+        // A thread of its own, as this needs COM set up in a way the caller's may not be.
+        let work = std::thread::spawn(move || unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            let done = commit_task(&app_id, &title, &exe, &argument);
+            CoUninitialize();
+            done
+        });
+        work.join().unwrap_or_else(|_| Err(windows::Win32::Foundation::E_FAIL.into()))
+    }
+
+    unsafe fn commit_task(app_id: &HSTRING, title: &str, exe: &HSTRING, argument: &HSTRING) -> Result<()> {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(exe)?;
+        link.SetArguments(argument)?;
+        link.SetIconLocation(exe, 0)?;
+        let properties: IPropertyStore = link.cast()?;
+        properties.SetValue(&PKEY_Title, &PROPVARIANT::from(title))?;
+        properties.Commit()?;
+
+        let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        tasks.AddObject(&link)?;
+        let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+        list.SetAppID(app_id)?;
+        let mut slots = 0;
+        let _removed: IObjectArray = list.BeginList(&mut slots)?;
+        list.AddUserTasks(&tasks)?;
+        list.CommitList()
     }
 
     pub fn hello_available() -> bool {

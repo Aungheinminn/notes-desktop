@@ -11,6 +11,7 @@ import { colorHex, DEFAULT_ASPECT, isCustom, plainText } from "../lib/richdoc";
 import { backspace, changeIndent, completeSum, convertTypedBoxes, enter, textSlice, toggleCheck, toggleMark, type Command } from "./commands";
 import { linesFromDoc } from "./convert";
 import { DrawingBlock } from "./DrawingBlock";
+import { findPlugin } from "./find";
 import { TableBlock } from "./TableBlock";
 
 const Doc = Node.create({ name: "doc", topNode: true, content: "block+" });
@@ -142,6 +143,7 @@ const Behavior = Extension.create<{ openLink: (url: string) => void }>({
     const { openLink } = this.options;
     return [
       history({ depth: 100, newGroupDelay: 1500 }),
+      findPlugin(),
       new Plugin({
         appendTransaction: (trs, _, state) => (trs.some((tr) => tr.docChanged) ? convertTypedBoxes(state) : null),
         props: {

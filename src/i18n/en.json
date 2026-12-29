@@ -294,7 +294,7 @@
   "sync_minutes_ago_one": "%d min ago",
   "sync_minutes_ago_other": "%d min ago",
   "theme": "Theme",
-  "search_placeholder": "Search notes (Ctrl+K or Ctrl+F)",
+  "search_placeholder": "Search notes (Ctrl+K)",
   "search_in": "Search in %1$s",
   "recent": "Recent",
   "keys_move": "to move",
@@ -350,5 +350,10 @@
   "update_now": "Update now",
   "update_later": "Later",
   "update_downloading": "Downloading… %1$d%",
-  "update_failed": "Couldn’t update. Try again later."
+  "update_failed": "Couldn’t update. Try again later.",
+  "find_in_note": "Find in note",
+  "find_previous": "Previous match",
+  "find_next": "Next match",
+  "find_count": "%1$d of %2$d",
+  "find_none": "No matches"
 }
