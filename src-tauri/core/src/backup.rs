@@ -173,10 +173,10 @@ impl Store {
         })
     }
 
-    pub(crate) fn restore_backup(&mut self, backup: Backup, mode: RestoreMode, last_sync_at: i64) -> Result<RestoreSummary> {
+    pub(crate) fn restore_backup(&mut self, backup: Backup, mode: RestoreMode, last_sync_at: i64, one_sided: &HashSet<String>) -> Result<RestoreSummary> {
         let names = |list: Vec<BackupName>| -> Vec<IncomingName> { list.into_iter().map(|n| IncomingName { uid: n.uid, name: n.name, changed_at: None }).collect() };
         let tx = self.db.transaction()?;
-        let summary = restore(&tx, mode, &names(backup.folders), &names(backup.labels), backup.notes, last_sync_at, &HashSet::new())?;
+        let summary = restore(&tx, mode, &names(backup.folders), &names(backup.labels), backup.notes, last_sync_at, &HashSet::new(), one_sided)?;
         tx.commit()?;
         Ok(summary)
     }
@@ -242,7 +242,7 @@ mod tests {
         b.with(|s| s.create_label("Only on B"));
         b.add("Only on B");
         let backup = a.with(|s| s.backup());
-        assert_eq!(b.with(|s| s.restore_backup(backup, RestoreMode::Replace, 0)), RestoreSummary { added: 2, updated: 0, conflicts: 0 });
+        assert_eq!(b.with(|s| s.restore_backup(backup, RestoreMode::Replace, 0, &HashSet::new())), RestoreSummary { added: 2, updated: 0, conflicts: 0 });
         let now = b.with(|s| s.snapshot());
         assert_eq!(now.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Mine", "Work"]);
         assert!(now.labels.is_empty());
@@ -256,10 +256,10 @@ mod tests {
         let (a, b) = devices();
         let id = a.add("Plan");
         let old = a.with(|s| s.backup());
-        assert_eq!(b.with(|s| s.restore_backup(old.clone(), RestoreMode::Merge, 0)).added, 1);
-        assert_eq!(b.with(|s| s.restore_backup(old.clone(), RestoreMode::Merge, 0)), RestoreSummary::default());
+        assert_eq!(b.with(|s| s.restore_backup(old.clone(), RestoreMode::Merge, 0, &HashSet::new())).added, 1);
+        assert_eq!(b.with(|s| s.restore_backup(old.clone(), RestoreMode::Merge, 0, &HashSet::new())), RestoreSummary::default());
         a.at(2_000).with(|s| s.save_note(id, "Plan v2", None, None));
-        assert_eq!(a.with(|s| s.restore_backup(old, RestoreMode::Merge, 1_500)), RestoreSummary::default());
+        assert_eq!(a.with(|s| s.restore_backup(old, RestoreMode::Merge, 1_500, &HashSet::new())), RestoreSummary::default());
         assert_eq!(a.with(|s| s.note(id)).unwrap().body, "Plan v2");
     }
 
@@ -270,8 +270,61 @@ mod tests {
         a.with(|s| s.set_priority(id, true));
         let mut older = a.with(|s| s.backup());
         older.notes[0] = IncomingNote { body: "Edited".into(), changed_at: 9_000, priority: None, ..older.notes[0].clone() };
-        a.with(|s| s.restore_backup(older, RestoreMode::Merge, 5_000));
+        a.with(|s| s.restore_backup(older, RestoreMode::Merge, 5_000, &HashSet::new()));
         let note = a.with(|s| s.note(id)).unwrap();
         assert_eq!((note.body.as_str(), note.priority), ("Edited", true));
+    }
+
+    fn merge(d: &Device, backup: Backup, last_sync_at: i64) -> RestoreSummary {
+        d.with(|s| s.restore_backup(backup, RestoreMode::Merge, last_sync_at, &HashSet::new()))
+    }
+
+    #[test]
+    fn pinning_on_one_device_and_editing_on_the_other_adds_no_copy() {
+        let (a, b) = devices();
+        let id = a.add("Plan");
+        merge(&b, a.with(|s| s.backup()), 0);
+        let there = b.with(|s| s.snapshot()).notes[0].id;
+        b.at(2_000).with(|s| s.save_note(there, "Plan from B", None, None));
+        a.at(3_000).with(|s| s.set_pinned(id, true));
+        a.with(|s| s.set_priority(id, true));
+        let label = a.with(|s| s.create_label("Home")).unwrap();
+        a.with(|s| s.set_label(id, label, true));
+        let (from_a, from_b) = (a.with(|s| s.backup()), b.with(|s| s.backup()));
+
+        for (d, theirs) in [(&a, from_b), (&b, from_a)] {
+            assert_eq!(merge(d, theirs, 1_000), RestoreSummary { added: 0, updated: 1, conflicts: 0 });
+            let notes = d.with(|s| s.backup()).notes;
+            assert_eq!((notes.len(), notes[0].body.as_str(), notes[0].updated_at, notes[0].changed_at), (1, "Plan from B", 2_000, 3_001));
+            assert_eq!((notes[0].pinned, notes[0].priority, notes[0].labels.len()), (true, Some(true), 1));
+        }
+    }
+
+    #[test]
+    fn versions_that_read_the_same_are_not_kept_as_two_notes() {
+        let bold = r#"{"v":1,"blocks":[{"text":"Plan","marks":[[0,4,1]]}]}"#;
+        let bold_too = r#"{"blocks":[{"marks":[[0,4,1]],"text":"Plan"}], "v":1}"#;
+        for (body, doc, other, conflicts) in [("Plan\nsteps", None, ("Plan\nsteps \n\n", None), 0), ("Plan", Some(bold), ("Plan", Some(bold_too)), 0), ("Plan", None, ("Plan", Some(bold)), 1)] {
+            let (a, _) = devices();
+            let id = a.add(body);
+            a.with(|s| s.save_note(id, body, doc, None));
+            let old = a.with(|s| s.backup());
+            a.at(2_000).with(|s| s.save_note(id, other.0, other.1, None));
+            assert_eq!(merge(&a, old, 0), RestoreSummary { added: 0, updated: 0, conflicts });
+            assert_eq!(a.with(|s| s.snapshot()).notes.len(), 1 + conflicts);
+            assert_eq!(a.with(|s| s.note(id)).unwrap().body, other.0);
+        }
+    }
+
+    #[test]
+    fn a_locked_note_changed_on_both_sides_is_kept_twice_and_stays_sealed() {
+        let (a, _) = devices();
+        let id = a.add("Secret");
+        a.with(|s| s.lock_note(id));
+        let mut theirs = a.with(|s| s.backup());
+        theirs.notes[0] = IncomingNote { body: "sealed1:x.y".into(), changed_at: 3_000, ..theirs.notes[0].clone() };
+        a.at(2_000).with(|s| s.set_pinned(id, true));
+        assert_eq!(merge(&a, theirs, 1_500).conflicts, 1);
+        assert!(a.with(|s| s.backup()).notes.iter().all(|n| n.locked && n.body.starts_with("sealed1:")));
     }
 }

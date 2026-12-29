@@ -100,6 +100,9 @@ const LAST_LOCKED: &str = "last_locked_backup";
 const LOCKED_PRINT: &str = "locked_fingerprint";
 const SEEN: &str = "seen";
 const AUTO_PAUSED: &str = "auto_paused";
+/// The versions of notes this PC shared with Drive before signing out. Unlike `SEEN`, it says nothing about what the
+/// account's Drive has, only that such a version isn't another device's edit.
+const KNOWN: &str = "known";
 /// A reset key file still waiting to upload. It belongs to this PC's keys, not to the account, so it outlives it.
 const PENDING_KEY_FILE: &str = "pending_key_file";
 
@@ -135,6 +138,15 @@ struct Seen {
 
 fn seen(db: &Connection) -> Result<Seen> {
     Ok(get(db, SEEN)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+fn known(db: &Connection) -> Result<HashMap<String, i64>> {
+    Ok(get(db, KNOWN)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+fn known_in(db: &Connection, remote: &Backup) -> Result<HashSet<String>> {
+    let known = known(db)?;
+    Ok(remote.notes.iter().filter(|n| known.get(&n.uid) == Some(&n.changed_at)).map(|n| n.uid.clone()).collect())
 }
 
 /// With `replace`, `backup` is everything this PC and Drive now have in common.
@@ -177,8 +189,15 @@ impl Store {
     }
 
     pub(crate) fn forget_drive(&mut self) -> Result<()> {
-        self.db.execute("DELETE FROM drive WHERE key != ?1", [PENDING_KEY_FILE])?;
-        Ok(())
+        let tx = self.db.transaction()?;
+        let seen = seen(&tx)?.notes;
+        if !seen.is_empty() {
+            let mut known = known(&tx)?;
+            known.extend(seen);
+            put(&tx, KNOWN, &serde_json::to_string(&known)?)?;
+        }
+        tx.execute("DELETE FROM drive WHERE key NOT IN (?1, ?2)", [PENDING_KEY_FILE, KNOWN])?;
+        Ok(tx.commit()?)
     }
 
     pub fn pause_auto_backup(&mut self) -> Result<()> {
@@ -250,7 +269,8 @@ fn merge_from_drive(db: &impl Db, drive: &impl Drive, names: &[&str]) -> Outcome
             return Ok(None);
         }
         let last_sync = time(&s.db, LAST_SYNC)?.unwrap_or(0);
-        let summary = s.restore_backup(fresh, RestoreMode::Merge, last_sync)?;
+        let known = known_in(&s.db, &fresh)?;
+        let summary = s.restore_backup(fresh, RestoreMode::Merge, last_sync, &known)?;
         Ok(Some(summary).filter(|s| new_names || *s != RestoreSummary::default()))
     })
 }
@@ -394,7 +414,8 @@ pub fn restore(db: &impl Db, drive: &impl Drive, mode: RestoreMode) -> Outcome<D
     db.run(|s| {
         let last_sync = time(&s.db, LAST_SYNC)?.unwrap_or(0);
         // With only locked notes backed up, replacing would delete every other note here.
-        let summary = s.restore_backup(backup.clone(), if has_main { mode } else { RestoreMode::Merge }, last_sync)?;
+        let known = known_in(&s.db, &backup)?;
+        let summary = s.restore_backup(backup.clone(), if has_main { mode } else { RestoreMode::Merge }, last_sync, &known)?;
         let now = s.backup()?;
         let here = now.only_locked();
         let now_at: HashMap<&str, i64> = now.notes.iter().map(|n| (n.uid.as_str(), n.changed_at)).collect();
@@ -1066,6 +1087,38 @@ pub(crate) mod tests {
         assert_eq!(merged(&a.back_up(&drive)), None);
         assert_eq!((a.bodies(), drive.bodies()), (vec!["Keep".into()], vec!["Keep".into()]));
         assert_eq!((a.device.with(|s| s.snapshot()).folders.len(), drive.part(BACKUP_NAME).folders.len()), (1, 1));
+    }
+
+    #[test]
+    fn signing_out_and_in_again_does_not_copy_notes_edited_since() {
+        for restore in [false, true] {
+            let drive = FakeDrive::default();
+            let a = Pc::new();
+            let note = a.device.add("Plan");
+            a.device.with(|s| s.set_pinned(note, true));
+            a.back_up(&drive);
+            a.device.with(|s| s.sign_out());
+            a.device.with(|s| s.sign_out());
+            a.device.at(2_000).with(|s| s.save_note(note, "Plan v2", None, None));
+            if restore {
+                a.restore(&drive, RestoreMode::Merge);
+            } else {
+                a.back_up(&drive);
+            }
+            assert_eq!(a.bodies(), ["Plan v2"]);
+        }
+    }
+
+    #[test]
+    fn signing_out_keeps_only_which_versions_were_shared() {
+        let drive = FakeDrive::default();
+        let a = Pc::new();
+        a.device.add("Plan");
+        a.back_up(&drive);
+        let uid = drive.part(BACKUP_NAME).notes[0].uid.clone();
+        a.device.with(|s| s.sign_out());
+        let left = a.device.with(|s| Ok(s.db.prepare("SELECT key, value FROM drive")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?));
+        assert_eq!(left, [(KNOWN.to_owned(), format!("{{\"{uid}\":1000}}"))]);
     }
 
     #[test]

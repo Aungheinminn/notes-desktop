@@ -18,6 +18,8 @@ pub(crate) const DEFAULT_FOLDER_UID: &str = "default";
 const FOLDER: &str = "folder";
 const LABEL: &str = "label";
 const NOTE: &str = "note";
+/// Only kept on this PC: the version of a note being sent, in case the server stores it but its answer is lost.
+const NOTE_SENDING: &str = "note-sending";
 
 /// The server takes up to 4 MB a request; staying near half leaves room for slow connections.
 const MAX_BATCH_BYTES: usize = 2_000_000;
@@ -189,7 +191,7 @@ fn put_meta(db: &Connection, m: &Meta) -> Result<()> {
 
 /// By kind, then uid: the version the server last had.
 fn synced(db: &Connection) -> Result<HashMap<String, HashMap<String, i64>>> {
-    let mut out: HashMap<String, HashMap<String, i64>> = [FOLDER, LABEL, NOTE].map(|k| (k.to_owned(), HashMap::new())).into();
+    let mut out: HashMap<String, HashMap<String, i64>> = [FOLDER, LABEL, NOTE, NOTE_SENDING].map(|k| (k.to_owned(), HashMap::new())).into();
     let mut stmt = db.prepare("SELECT kind, uid, changedAt FROM synced")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
         let (kind, uid, at) = row?;
@@ -368,6 +370,14 @@ impl Store {
         Ok(SyncRequest { since: 0, folders: names(FOLDER, folders), labels: names(LABEL, labels), notes, deleted, settings })
     }
 
+    fn record_sending(&mut self, batch: &SyncRequest) -> Result<()> {
+        let tx = self.db.transaction()?;
+        for n in &batch.notes {
+            put_synced(&tx, NOTE_SENDING, &n.uid, n.changed_at)?;
+        }
+        Ok(tx.commit()?)
+    }
+
     fn record_sent(&mut self, batch: &SyncRequest) -> Result<()> {
         let tx = self.db.transaction()?;
         for f in &batch.folders {
@@ -387,8 +397,8 @@ impl Store {
 
     /// Merges what the server sent. Deletions remove what hasn't changed here since; a locked note is never removed.
     /// Items deleted here for good since the server last had them are left out, unless another device changed them
-    /// after.
-    fn apply_items(&mut self, response: SyncResponse, last_sync_at: i64) -> Result<()> {
+    /// after. `sent_notes` are the uids sent in this run.
+    fn apply_items(&mut self, response: SyncResponse, last_sync_at: i64, sent_notes: &HashSet<String>) -> Result<()> {
         let tx = self.db.transaction()?;
         for d in &response.deleted {
             apply_deleted(&tx, d)?;
@@ -446,7 +456,14 @@ impl Store {
             .chain(local_labels.iter().filter(|l| used_labels.contains(l.uid.as_str()) && !remote_labels.contains(l.uid.as_str())).map(staying))
             .collect();
         let keep: HashSet<String> = sent[FOLDER].keys().chain(sent[LABEL].keys()).cloned().chain([default_folder_uid()]).collect();
-        restore(&tx, RestoreMode::Merge, &merge_folders, &merge_labels, incoming, last_sync_at, &keep)?;
+        // One device's copy is the version the other started from, so only one of them changed the note.
+        let is_one_sided = |n: &&SyncNote| {
+            let had = sent[NOTE].get(&n.uid);
+            let from_here = [had, sent[NOTE_SENDING].get(&n.uid)].contains(&Some(&n.changed_at));
+            local_notes.get(&n.uid).is_some_and(|mine| from_here || (had == Some(&mine.changed_at) && !sent_notes.contains(&n.uid)))
+        };
+        let one_sided: HashSet<String> = notes.iter().filter(is_one_sided).map(|n| n.uid.clone()).collect();
+        restore(&tx, RestoreMode::Merge, &merge_folders, &merge_labels, incoming, last_sync_at, &keep, &one_sided)?;
 
         // An app version from before priority notes stores a note without its mark, which the server still has. The
         // merge skips the note, since nothing else about it differs.
@@ -553,6 +570,8 @@ struct Run<'a, D, S> {
     server: &'a S,
     token: &'a str,
     meta: Meta,
+    /// Notes sent in this run, which the server may have turned down for a later change from another device.
+    sent_notes: HashSet<String>,
 }
 
 impl<D: Db, S: Server> Run<'_, D, S> {
@@ -570,9 +589,9 @@ impl<D: Db, S: Server> Run<'_, D, S> {
 
     fn apply(&mut self, mut response: SyncResponse) -> std::result::Result<(), SyncError> {
         let settings = response.settings.take();
-        let last_sync_at = self.meta.last_sync_at;
+        let (last_sync_at, sent_notes) = (self.meta.last_sync_at, &self.sent_notes);
         self.db.run(|s| {
-            s.apply_items(response, last_sync_at)?;
+            s.apply_items(response, last_sync_at, sent_notes)?;
             match &settings {
                 Some(remote) if remote.changed_at > s.synced_changed_at()? => s.apply_settings(remote),
                 _ => Ok(()),
@@ -591,7 +610,7 @@ pub(crate) fn sync(db: &impl Db, server: &impl Server, token: &str, user_id: &st
 
 fn sync_in_batches(db: &impl Db, server: &impl Server, token: &str, user_id: &str, max_bytes: usize) -> std::result::Result<(), SyncError> {
     let (started_at, meta) = db.run(|s| Ok((s.now(), s.claim(user_id)?)))?;
-    let mut run = Run { db, server, token, meta };
+    let mut run = Run { db, server, token, meta, sent_notes: HashSet::new() };
 
     let mut pulled = run.exchange(SyncRequest::default())?;
     while pulled.more {
@@ -603,8 +622,10 @@ fn sync_in_batches(db: &impl Db, server: &impl Server, token: &str, user_id: &st
     let settings_at = run.meta.settings_at;
     let pending = db.run(|s| s.pending(settings_at))?;
     for batch in in_push_order(pending).into_iter().flat_map(|r| batches(r, max_bytes)) {
+        db.run(|s| s.record_sending(&batch))?;
         let response = run.exchange(batch.clone())?;
         db.run(|s| s.record_sent(&batch))?;
+        run.sent_notes.extend(batch.notes.iter().map(|n| n.uid.clone()));
         if let Some(settings) = &batch.settings {
             run.meta.settings_at = run.meta.settings_at.max(settings.changed_at);
         }
@@ -617,7 +638,10 @@ fn sync_in_batches(db: &impl Db, server: &impl Server, token: &str, user_id: &st
         run.apply(response)?;
     }
     let done = Meta { last_sync_at: started_at, ..run.meta };
-    db.run(|s| put_meta(&s.db, &done))
+    db.run(|s| {
+        s.db.execute("DELETE FROM synced WHERE kind = ?1", [NOTE_SENDING])?;
+        put_meta(&s.db, &done)
+    })
 }
 
 #[cfg(test)]
@@ -646,6 +670,10 @@ pub(crate) mod tests {
         page: Cell<usize>,
         pub(crate) fail_next: RefCell<Option<HttpError>>,
         refuse_plain_notes: Cell<bool>,
+        /// Runs once, before the next request with notes is stored, for another device to get in first.
+        before_storing: RefCell<Option<Box<dyn FnOnce()>>>,
+        /// Runs once, when the next request with notes is stored but not answered yet. An error loses the answer.
+        after_storing: RefCell<Option<Box<dyn FnOnce() -> std::result::Result<(), HttpError>>>>,
     }
 
     impl FakeServer {
@@ -711,6 +739,11 @@ pub(crate) mod tests {
             if self.refuse_plain_notes.get() && request.notes.iter().any(|n| n.priority != Some(true)) {
                 return Err(HttpError::Status { status: 500, code: None });
             }
+            let has_notes = !request.notes.is_empty();
+            let before = if has_notes { self.before_storing.borrow_mut().take() } else { None };
+            if let Some(run) = before {
+                run();
+            }
             for d in request.deleted {
                 self.delete(d);
             }
@@ -734,6 +767,10 @@ pub(crate) mod tests {
                 }
             }
 
+            let after = if has_notes { self.after_storing.borrow_mut().take() } else { None };
+            if let Some(run) = after {
+                run()?;
+            }
             let page = if self.page.get() == 0 { usize::MAX } else { self.page.get() };
             let mut seqs: Vec<i64> = Vec::new();
             seqs.extend(self.folders.borrow().values().map(|v| v.0));
@@ -951,6 +988,107 @@ pub(crate) mod tests {
         a.at(7_000).sync();
         assert_eq!(b.bodies(), ["Note from A", "Note from B"]);
         assert_eq!(a.bodies(), ["Note from A", "Note from B"]);
+    }
+
+    /// Two devices that both have the one note "Note", last synced at 2000.
+    fn pair_with_one_note() -> (Rc<FakeServer>, Rc<Device>, Rc<Device>) {
+        let (server, a, b) = pair();
+        a.add("Note");
+        a.sync();
+        b.sync();
+        a.at(2_000).sync();
+        (server, Rc::new(a), Rc::new(b))
+    }
+
+    #[test]
+    fn pinning_here_after_an_edit_there_is_one_note_with_both() {
+        let (_, a, b) = pair_with_one_note();
+        b.at(5_000).edit(b.only(), "Note from B");
+        b.sync();
+        a.at(6_000).with(|s| s.set_pinned(b_only(s), true));
+        a.with(|s| s.set_priority(b_only(s), true));
+        a.sync();
+        b.at(7_000).sync();
+        for d in [a, b] {
+            let note = d.with(|s| s.note(b_only(s))).unwrap();
+            assert_eq!((d.bodies(), note.pinned, note.priority, d.has_changes()), (vec!["Note from B".to_owned()], true, true, false));
+        }
+    }
+
+    #[test]
+    fn pinning_here_before_an_edit_there_adds_no_copy() {
+        let (_, a, b) = pair_with_one_note();
+        a.at(4_000).with(|s| s.set_pinned(b_only(s), true));
+        b.at(5_000).edit(b.only(), "Note from B");
+        b.sync();
+        a.at(6_000).sync();
+        assert_eq!(a.bodies(), ["Note from B"]);
+    }
+
+    #[test]
+    fn an_upload_whose_answer_was_lost_is_not_a_conflict_with_later_edits() {
+        let (server, a, _) = pair_with_one_note();
+        a.at(5_000).edit(a.only(), "First edit");
+        *server.after_storing.borrow_mut() = Some(Box::new(|| Err(HttpError::Network("connection lost".into()))));
+        assert!(a.try_sync(MAX_BATCH_BYTES).is_err());
+        a.at(6_000).edit(a.only(), "Second edit");
+        a.sync();
+        assert_eq!((a.bodies(), server.bodies_stored()), (vec!["Second edit".into()], vec!["Second edit".into()]));
+    }
+
+    #[test]
+    fn a_note_locked_after_its_upload_went_unanswered_leaves_the_server() {
+        let (server, a, _) = pair();
+        let id = a.add("Diary");
+        *server.after_storing.borrow_mut() = Some(Box::new(|| Err(HttpError::Network("connection lost".into()))));
+        assert!(a.try_sync(MAX_BATCH_BYTES).is_err());
+        a.at(3_000).with(|s| s.lock_note(id));
+        let before = server.bodies.borrow().len();
+        a.sync();
+        assert!(server.bodies_stored().is_empty() && a.bodies().is_empty());
+        assert_eq!((server.kinds_deleted(), a.with(|s| s.locked_notes()).len()), (vec![NOTE.to_owned()], 1));
+        assert!(server.bodies.borrow()[before..].iter().all(|b| !b.contains("sealed1") && !b.contains("Diary")));
+    }
+
+    #[test]
+    fn typing_while_a_sync_runs_keeps_one_note() {
+        let (server, a, _) = pair_with_one_note();
+        a.at(5_000).edit(a.only(), "First edit");
+        let here = a.clone();
+        *server.after_storing.borrow_mut() = Some(Box::new(move || {
+            here.at(5_500).edit(here.only(), "Second edit");
+            Ok(())
+        }));
+        a.sync();
+        assert_eq!((a.bodies(), a.has_changes()), (vec!["Second edit".to_owned()], true));
+        a.sync();
+        assert_eq!(server.bodies_stored(), ["Second edit"]);
+    }
+
+    #[test]
+    fn a_device_whose_clock_is_ahead_does_not_make_copies_on_the_other() {
+        let (_, a, b) = pair_with_one_note();
+        b.at(9_000).edit(b.only(), "First edit");
+        b.sync();
+        a.at(3_000).sync();
+        b.at(9_500).edit(b.only(), "Second edit");
+        b.sync();
+        a.at(3_500).sync();
+        assert_eq!(a.bodies(), ["Second edit"]);
+    }
+
+    #[test]
+    fn an_edit_that_reaches_the_server_just_before_this_ones_is_still_kept() {
+        let (server, a, b) = pair_with_one_note();
+        a.at(5_000).edit(a.only(), "Note from A");
+        b.at(6_000).edit(b.only(), "Note from B");
+        let there = b.clone();
+        *server.before_storing.borrow_mut() = Some(Box::new(move || there.sync()));
+        a.sync();
+        // The kept copy goes up with A's next sync, and B gets it on the one after.
+        a.sync();
+        b.sync();
+        assert_eq!((a.bodies(), b.bodies()), (vec!["Note from A".to_owned(), "Note from B".to_owned()], vec!["Note from A".to_owned(), "Note from B".to_owned()]));
     }
 
     #[test]

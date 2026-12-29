@@ -7,6 +7,7 @@ mod drive;
 mod merge;
 mod mirror;
 mod recovery;
+mod richdoc;
 mod store;
 mod sync;
 mod vault;

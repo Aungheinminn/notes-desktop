@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::richdoc::reads_the_same;
 use crate::store::{new_uid, Result, DEFAULT_FOLDER_ID};
 
 /// A whole row of `notes`, as stored.
@@ -149,6 +150,11 @@ fn put_labels(db: &Connection, note: i64, labels: &[i64]) -> Result<()> {
     Ok(())
 }
 
+fn replace_labels(db: &Connection, note: i64, labels: &[i64]) -> Result<()> {
+    db.execute("DELETE FROM note_labels WHERE noteId = ?1", [note])?;
+    put_labels(db, note, labels)
+}
+
 /// Keeps a note's current text as a second note, before something else is written over it.
 pub(crate) fn keep_copy(db: &Connection, id: i64) -> Result<()> {
     let note = db.query_row("SELECT * FROM notes WHERE id = ?1", [id], note_row)?;
@@ -185,9 +191,26 @@ fn match_named(db: &Connection, kind: Named, incoming: &[IncomingName], rename: 
     Ok(ids)
 }
 
-/// Notes are matched by uid, and the copy changed last wins whole. If both were changed since `last_sync_at` and their
-/// text differs, the losing text is kept as a separate note, so neither edit is lost. Notes that arrive already in
-/// Recently Deleted and were never here are skipped when merging. Replacing first empties what is here.
+fn same_text(a: &NoteRow, b: &NoteRow) -> bool {
+    let (x, y) = ((a.body.as_str(), a.doc.as_deref()), (b.body.as_str(), b.doc.as_deref()));
+    x == y || (!a.locked && !b.locked && reads_the_same(x, y))
+}
+
+/// Everything but the uid and labels.
+fn update(db: &Connection, id: i64, n: &NoteRow) -> Result<()> {
+    db.execute(
+        "UPDATE notes SET folderId = ?2, body = ?3, doc = ?4, createdAt = ?5, updatedAt = ?6, changedAt = ?7, pinned = ?8, deletedAt = ?9,
+         color = ?10, locked = ?11, priority = ?12 WHERE id = ?1",
+        params![id, n.folder_id, n.body, n.doc, n.created_at, n.updated_at, n.changed_at, n.pinned, n.deleted_at, n.color, n.locked, n.priority],
+    )?;
+    Ok(())
+}
+
+/// Notes are matched by uid, and the copy changed last wins. If the text was edited in both since `last_sync_at`, the
+/// losing text is kept as a separate note, so neither edit is lost. If one has the later text and the other a later
+/// pin, color, folder or the like, the note gets both. Notes that arrive already in Recently Deleted and were never
+/// here are skipped when merging. Replacing first empties what is here. `one_sided` are the uids of notes only one side
+/// changed, where the later copy just wins.
 pub(crate) fn restore(
     db: &Connection,
     mode: RestoreMode,
@@ -196,6 +219,7 @@ pub(crate) fn restore(
     notes: Vec<IncomingNote>,
     last_sync_at: i64,
     keep: &HashSet<String>,
+    one_sided: &HashSet<String>,
 ) -> Result<RestoreSummary> {
     let replace = mode == RestoreMode::Replace;
     if replace {
@@ -205,7 +229,6 @@ pub(crate) fn restore(
     let folder_ids = match_named(db, Named::Folders, folders, replace, keep)?;
     let label_ids = match_named(db, Named::Labels, labels, false, keep)?;
     let local: HashMap<String, NoteRow> = note_rows(db)?.into_iter().map(|n| (n.uid.clone(), n)).collect();
-    let local_labels = labels_of(db)?;
     for theirs in notes {
         let mine = local.get(&theirs.uid);
         let theirs_labels: Vec<i64> = theirs.labels.iter().filter_map(|l| label_ids.get(l).copied()).collect();
@@ -235,11 +258,23 @@ pub(crate) fn restore(
             continue;
         }
         let theirs_newer = note.changed_at > mine.changed_at;
-        let both_edited = mine.changed_at > last_sync_at
-            && note.changed_at > last_sync_at
-            && mine.deleted_at.is_none()
-            && note.deleted_at.is_none()
-            && (&mine.body, &mine.doc) != (&note.body, &note.doc);
+        let texts_differ = !one_sided.contains(&note.uid) && mine.deleted_at.is_none() && note.deleted_at.is_none() && !same_text(mine, &note);
+        // Sealed text changes when the note is locked or gets a new key, which `updated_at` doesn't show.
+        let sealed = mine.locked || note.locked;
+        let edited_at = |n: &NoteRow| if sealed { n.changed_at } else { n.updated_at };
+        let both_edited = texts_differ && edited_at(mine) > last_sync_at && edited_at(&note) > last_sync_at;
+        let theirs_later_text = note.updated_at > mine.updated_at;
+        if texts_differ && !sealed && !both_edited && note.updated_at != mine.updated_at && theirs_later_text != theirs_newer {
+            let (text, rest) = if theirs_later_text { (&note, mine) } else { (mine, &note) };
+            // Newer than both, so every device takes the joined note over the copy it has.
+            let changed_at = rest.changed_at + 1;
+            update(db, mine.id, &NoteRow { body: text.body.clone(), doc: text.doc.clone(), updated_at: text.updated_at, changed_at, ..rest.clone() })?;
+            if theirs_newer {
+                replace_labels(db, mine.id, &theirs_labels)?;
+            }
+            summary.updated += 1;
+            continue;
+        }
         if both_edited {
             summary.conflicts += 1;
             if theirs_newer {
@@ -249,15 +284,8 @@ pub(crate) fn restore(
             }
         }
         if theirs_newer {
-            db.execute(
-                "UPDATE notes SET folderId = ?2, body = ?3, doc = ?4, createdAt = ?5, updatedAt = ?6, changedAt = ?7, pinned = ?8, deletedAt = ?9,
-                 color = ?10, locked = ?11, priority = ?12 WHERE id = ?1",
-                params![mine.id, note.folder_id, note.body, note.doc, note.created_at, note.updated_at, note.changed_at, note.pinned, note.deleted_at, note.color, note.locked, note.priority],
-            )?;
-            if local_labels.contains_key(&mine.id) {
-                db.execute("DELETE FROM note_labels WHERE noteId = ?1", [mine.id])?;
-            }
-            put_labels(db, mine.id, &theirs_labels)?;
+            update(db, mine.id, &note)?;
+            replace_labels(db, mine.id, &theirs_labels)?;
             summary.updated += 1;
         }
     }
