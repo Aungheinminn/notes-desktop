@@ -4,12 +4,14 @@ mod drive;
 mod security;
 mod tasks;
 mod update;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use notenest_core::Store;
 use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
 /// The store, or why it couldn't be opened, so the window can say so instead of the app dying silently.
 pub struct Notes(pub Mutex<Result<Store, String>>);
@@ -40,11 +42,14 @@ pub fn run() {
             }
             tasks::pass_on(app, &args);
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(tasks::asked_by(&std::env::args().collect::<Vec<_>>()))
         .setup(|app| {
+            if let Some(main) = app.get_webview_window("main") {
+                window::show(&main)?;
+            }
             let store = open_store(app);
             app.manage(Notes(Mutex::new(store)));
             app.manage(account::Online::new());
