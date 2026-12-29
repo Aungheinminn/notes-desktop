@@ -455,6 +455,7 @@ try {
   await card("Quick").waitFor();
   await card("Second").waitFor();
   await card("Quick").click();
+  await ed.locator(".ln", { hasText: "Quick" }).waitFor();
   assert.deepEqual(await ed.locator(".ln").allTextContents(), ["Quick"]);
   for (const name of ["Quick", "Second"]) {
     await card(name).click({ button: "right" });
