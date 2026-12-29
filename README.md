@@ -36,7 +36,7 @@ The Windows build reads the repository variables `NOTES_API_BASE_URL` and `NOTES
 
 Works only while signed in. The first backup asks for Google's permission in the browser. The files, the recovery key and the readable copy in My Drive are the Android app's own (`backup.rs`, `recovery.rs`, `mirror.rs` and `drive.rs` in `src-tauri/core/src`), so either app restores the other's backups. A change to any of them has to be made in both.
 
-Signing out forgets the permission on this PC but doesn't revoke it with Google, which would take it from the person's phones too. Automatic backup runs while the app is open, on an unmetered connection and with the battery not low.
+Signing out forgets the permission on this PC but doesn't revoke it with Google, which would take it from the person's phones too. Automatic Drive backup runs while the app is open, on an unmetered connection and with the battery not low.
 
 ## Building
 

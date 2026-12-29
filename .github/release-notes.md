@@ -1,12 +1,9 @@
 ## What's new
 
-- **Google Drive backup:** back up and restore under Settings, with the same kind of backups as the Android app, by hand or automatically. It needs you to sign in with Google first.
-- **Updates from inside the app:** Notenest looks for a new version when it opens, and in **Settings → About**. Nothing is downloaded until you choose **Update now**.
-- **All of the app is now in Burmese** when you pick Burmese.
-- Mistakes in dialogs, such as a wrong PIN, show in red again.
+- **Clearer backup setting:** Automatic backup in Settings is now called Automatic Drive backup, so it's clear the backup goes to your Google Drive. It works the same as before, and your choice of how often is kept.
 
 ## Install
 
-Download `Notenest-0.2.0-windows.exe` and open it, on Windows 10 or 11. The installer isn't signed by a paid certificate, so Windows may say it's from an unknown publisher: choose **More info**, then **Run anyway**.
+**From 0.2.0:** choose **Update now** when Notenest offers it, or look in **Settings → About**.
 
-**If you have 0.1.0**, install this one over it by hand, just this once. Your notes stay as they are, and later versions arrive from inside the app.
+**Otherwise**, download `Notenest-0.2.1-windows.exe` and open it, on Windows 10 or 11. The installer isn't signed by a paid certificate, so Windows may say it's from an unknown publisher: choose **More info**, then **Run anyway**. It installs over 0.1.0 too, and your notes stay as they are.

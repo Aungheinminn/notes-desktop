@@ -345,7 +345,7 @@ async function signInAndSync(page) {
   for (const name of ["Back up now", "Back up locked notes only", "Restore from Drive", "New recovery key", "Reset locked-notes key"]) {
     assert(await setting(name).isDisabled(), `${name} is off while signed out`);
   }
-  assert.equal(await page.getByText("Automatic backup").count(), 0);
+  assert.equal(await page.getByText("Automatic Drive backup").count(), 0);
   await setting("Reset locked-notes key").scrollIntoViewIfNeeded();
   await shot(page, "drive-signed-out");
   check("everything about Google Drive is off while signed out");
