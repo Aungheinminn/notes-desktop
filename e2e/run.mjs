@@ -1,7 +1,7 @@
 /** Uses the installed app the way a person would, on notes of its own, and takes screenshots along the way. */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,20 +36,19 @@ function diagnose(app, stderr) {
   console.error("exit code:", app?.exitCode, "\nstderr:", stderr, "\n", stdout);
 }
 
-async function launch() {
-  const app = spawnApp();
+async function launch(...args) {
+  const app = spawnApp(args);
   return { app, ...(await connect(app)) };
 }
 
-function spawnApp() {
-  const app = spawn(exe, [], {
-    env: {
-      ...process.env, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url,
-      ...(data && { NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
-    },
-  });
-  return app;
-}
+const environment = () => ({
+  ...process.env, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url,
+  ...(data && { NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
+});
+const spawnApp = (args) => spawn(exe, args, { env: environment() });
+
+/** What the taskbar runs for New Note while the app is already open. */
+const chooseNewNote = () => assert.equal(spawnSync(exe, ["--new-note"], { env: environment(), timeout: 15_000 }).status, 0, "the second start hands over and ends");
 
 /** Reaches the window of the app that is running, whoever started it. */
 async function connect(app) {
@@ -144,6 +143,76 @@ const until = async (what, test) => {
 const check = (name) => console.log("ok  ", name);
 
 let recoveryKey = "";
+
+/** The menu itself can't be opened from a test, so this checks what Windows was given to make it. */
+async function newNoteTask() {
+  const folder = join(process.env.APPDATA, "Microsoft", "Windows", "Recent", "CustomDestinations");
+  const holds = (bytes, text) => bytes.includes(Buffer.from(text, "utf16le"));
+  await until("the New Note task", () => {
+    try {
+      return readdirSync(folder).map((name) => readFileSync(join(folder, name))).some((bytes) => holds(bytes, "--new-note") && holds(bytes, "New Note"));
+    } catch {
+      return false;
+    }
+  });
+  const { stdout } = spawnSync("pwsh", ["-NoProfile", "-Command", `
+    $programs = (New-Object -ComObject Shell.Application).Namespace([Environment]::GetFolderPath('Programs'))
+    $programs.ParseName('Notenest.lnk').ExtendedProperty('System.AppUserModel.ID')
+  `], { encoding: "utf8" });
+  assert.equal(stdout.trim(), "com.aungheinmin.notenest");
+  check("Windows has the New Note task, and the installed shortcut has the app ID it is filed under");
+}
+
+async function findInNote(page) {
+  const bar = {
+    box: page.locator(".fb input"), count: page.locator(".fb .fc"), marks: page.locator(".ed .fd"), current: page.locator(".ed .fd.cur"),
+  };
+  const says = (text) => bar.count.filter({ hasText: text }).waitFor();
+  const pack = page.locator(".ed .ln", { hasText: "Pack" });
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("cost");
+  await says("1 of 2");
+  assert.equal(await bar.current.textContent(), "Cost");
+  await page.keyboard.press("Enter");
+  await says("2 of 2");
+  await page.locator(".tbl td.fd.cur").waitFor();
+  await shot(page, "find-in-table");
+  await page.keyboard.press("F3");
+  await says("1 of 2");
+  await page.keyboard.press("Shift+Enter");
+  await says("2 of 2");
+  await page.keyboard.press("F3");
+
+  await pack.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" cost");
+  await says("2 of 3");
+  assert.equal(await bar.box.inputValue(), "cost");
+  await until("the edit to be saved", () => storedBody("1").includes("Pack cost"));
+  await shot(page, "find-while-editing");
+  await page.keyboard.press("Control+z");
+  await says("1 of 2");
+  assert.equal(await pack.textContent(), "Pack");
+  await page.keyboard.press("Escape");
+  await bar.box.waitFor({ state: "detached" });
+  assert.equal(await bar.marks.count(), 0);
+  check("find in note marks text and table cells, steps, and stays on while the note is edited");
+
+  const screen = await page.context().newCDPSession(page);
+  await screen.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 640, deviceScaleFactor: 1, mobile: false });
+  await page.locator(".app.w-sm").waitFor();
+  await page.locator(".card", { hasText: "Weekend trip" }).click();
+  await page.locator(".eh").getByRole("button", { name: "Find in note" }).click();
+  await page.keyboard.type("zzz");
+  await says("No matches");
+  await shot(page, "find-narrow");
+  assert(await page.locator(".eh, .fb").evaluateAll((all) => all.every((x) => x.scrollWidth <= x.clientWidth)), "both bars fit a narrow window");
+  await page.locator(".fb").getByRole("button", { name: "Close search" }).click();
+  await screen.send("Emulation.clearDeviceMetricsOverride");
+  await screen.detach();
+  await page.locator(".app:not(.w-sm)").waitFor();
+  check("find in note fits a narrow window");
+}
 
 /** The first backup with a locked note: Google's permission, the PIN, then a recovery key shown once. */
 async function backUp(page) {
@@ -343,6 +412,14 @@ try {
   check("a fresh install starts empty and closes");
 
   seed();
+  app = await launch("--new-note");
+  await app.page.locator(".ed .ln.ph").waitFor();
+  await app.page.keyboard.type("Started from the taskbar");
+  await app.page.locator(".card", { hasText: "Started from the taskbar" }).waitFor();
+  await newNoteTask();
+  await quit(app);
+  check("New Note starts the app in a new note");
+
   app = await launch();
   let { page } = app;
   const ed = page.locator(".ed");
@@ -353,6 +430,22 @@ try {
   assert.equal(await page.locator(".tbl tr").count(), 3);
   await shot(page, "home");
   check("opens the first note with its table and drawing");
+  assert.deepEqual(await page.locator(".newn").evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]), ["rgb(102, 160, 200)", "rgb(0, 0, 0)"]);
+  assert.equal(await page.locator(".srch").evaluate((e) => getComputedStyle(e).color), "rgb(32, 94, 166)");
+
+  await findInNote(page);
+
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Half written");
+  chooseNewNote();
+  await ed.locator(".ln.ph").waitFor();
+  await page.keyboard.type("Asked for while open");
+  for (const name of ["Half written", "Asked for while open", "Started from the taskbar"]) {
+    await card(name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await card(name).waitFor({ state: "detached" });
+  }
+  check("New Note reaches the app that is already open, and what was being typed is saved");
 
   await page.locator(".ed").getByText("Costs").click();
   await page.keyboard.press("Control+n");
@@ -362,6 +455,7 @@ try {
   await card("Quick").waitFor();
   await card("Second").waitFor();
   await card("Quick").click();
+  await ed.locator(".ln", { hasText: "Quick" }).waitFor();
   assert.deepEqual(await ed.locator(".ln").allTextContents(), ["Quick"]);
   for (const name of ["Quick", "Second"]) {
     await card(name).click({ button: "right" });
@@ -462,7 +556,11 @@ try {
   await card("Gift ideas").waitFor({ state: "detached" });
   await page.locator(".row", { hasText: "Recently Deleted" }).click();
   await card("Gift ideas").click();
+  await page.locator(".eh").getByRole("button", { name: "Find in note" }).click();
+  await page.keyboard.type("BOOK");
+  await page.locator(".fb .fc", { hasText: "1 of 1" }).waitFor();
   await shot(page, "recently-deleted");
+  await page.keyboard.press("Escape");
   await page.locator(".eh").getByRole("button", { name: "Restore" }).click();
   await card("Gift ideas").waitFor({ state: "detached" });
   check("deleting and restoring");

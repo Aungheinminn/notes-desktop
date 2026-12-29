@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::richdoc::reads_the_same;
 use crate::vault::{is_sealed, Keys, Protect};
 
 pub(crate) const DEFAULT_FOLDER_ID: i64 = 1;
@@ -343,7 +344,8 @@ impl Store {
             return self.listed(id);
         }
         if (current.body.as_str(), current.doc.as_deref()) != (body, doc) {
-            if seen.is_some_and(|at| at != current.updated_at) {
+            let shown = (current.body.as_str(), current.doc.as_deref());
+            if seen.is_some_and(|at| at != current.updated_at) && !reads_the_same(shown, (body, doc)) {
                 crate::merge::keep_copy(&self.db, id)?;
             }
             let (body, doc) = if current.locked { self.seal(body, doc)? } else { (body.to_owned(), doc.map(str::to_owned)) };

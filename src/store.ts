@@ -44,6 +44,8 @@ interface State {
   searching: boolean;
   query: string;
   filter: SearchFilter | null;
+  /** Find in the open note. `focus` moves on each time the bar is asked for, so it takes the keyboard again. */
+  find: { noteId: number; query: string; focus: number } | null;
 }
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -56,10 +58,11 @@ const derived = (settings: Settings) => ({
 export const useStore = create<State>(() => ({
   ready: false, error: null, folders: [], labels: [], notes: [], lockedNotes: [], vault: { exists: false, hasPin: false, triesLeft: 5, hasDeviceCopy: false },
   account: { configured: false, canAsk: false, signedIn: false, name: null, email: null, access: "none", hasServerAccount: false, sync: { lastSyncAt: null, hasChanges: false } }, sync: "idle", drive: null, driveBusy: null, update: null, draft: null, settings: DEFAULT_SETTINGS, ...derived(DEFAULT_SETTINGS),
-  view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null,
+  view: { t: "list" }, color: 0, session: null, pane: "list", sidebarOpen: false, searching: false, query: "", filter: null, find: null,
 }));
 const get = useStore.getState;
 const set = useStore.setState;
+useStore.subscribe((s) => { if (s.find && s.find.noteId !== s.session?.noteId) set({ find: null }); });
 systemDark.addEventListener("change", () => set(derived(get().settings)));
 
 const isNarrow = () => innerWidth < 640;
@@ -122,6 +125,10 @@ export function flush(): Promise<boolean> {
 /** The note each stay in the editor writes to, as last read or saved. It outlives the stay, so a last save still knows where to go. */
 const noteOf = new Map<number, Note>();
 
+/** What follows a note that has just been given an id, if it is still the open one. */
+const withId = (s: State, key: number, noteId: number): Partial<State> =>
+  s.session?.key === key ? { session: { ...s.session, noteId }, find: s.find && { ...s.find, noteId } } : {};
+
 async function save(key: number, { body, doc }: Content, draft: Note | null) {
   const known = noteOf.get(key);
   if (known) {
@@ -138,7 +145,7 @@ async function save(key: number, { body, doc }: Content, draft: Note | null) {
   const saved = await api.createNote({ ...draft, body, doc });
   if (!saved) return;
   noteOf.set(key, saved);
-  set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: s.session?.key === key ? null : s.draft, session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+  set((s) => ({ ...(saved.locked ? { lockedNotes: [saved, ...s.lockedNotes] } : { notes: [saved, ...s.notes] }), draft: s.session?.key === key ? null : s.draft, ...withId(s, key, saved.id) }));
 }
 
 /** The note was deleted on another device while it was being typed in, so what was typed becomes a new note. */
@@ -147,7 +154,7 @@ async function rescue(key: number, gone: Note, { body, doc }: Content) {
   const saved = await api.createNote({ ...gone, body, doc });
   if (!saved) return;
   noteOf.set(key, saved);
-  set((s) => ({ session: s.session?.key === key ? { ...s.session, noteId: saved.id } : s.session }));
+  set((s) => withId(s, key, saved.id));
   void refresh();
 }
 
@@ -203,7 +210,8 @@ const PURGE_EVERY_MS = 3_600_000;
 export async function start() {
   try {
     await refresh();
-    await openFirst();
+    if (await api.takeNewNote()) newNote();
+    else if (!get().session) await openFirst();
     void onOpened();
     scheduleAutoBackup();
     checkForUpdateOnOpen();
@@ -279,7 +287,15 @@ export function newNote() {
     id: DRAFT_ID, folderId: folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
     pinned: false, deletedAt: null, color: 0, priority, locked, labels: label ? [label] : [],
   };
-  set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false });
+  set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false, find: null });
+}
+
+/** From the taskbar or Start, which may have asked before the window was ready to listen. */
+export async function newNoteFromTaskbar() {
+  if (!get().ready || !(await api.takeNewNote())) return;
+  // An ordinary note, never one that starts out locked.
+  if (get().view.t === "locked") await go({ t: "list" });
+  if (get().view.t !== "locked") newNote();
 }
 
 /** From search: stays in the current list when the note is there, and goes to All Notes when it isn't. */
@@ -303,6 +319,13 @@ export function openSearch() {
   const gone = filter?.t === "folder" && !folders.some((f) => f.id === filter.id);
   set({ searching: true, sidebarOpen: false, filter: gone ? null : filter });
 }
+
+/** Whether a note's text is on screen to look through. */
+export function canFind(s: State): boolean {
+  const note = openedNote(s);
+  return note !== null && !(note.locked && note.deletedAt !== null) && !(isNarrow() && s.pane !== "note");
+}
+export const openFind = () => set((s) => (s.session ? { find: { noteId: s.session.noteId, query: s.find?.query ?? "", focus: (s.find?.focus ?? 0) + 1 } } : {}));
 
 /* ---------- notes ---------- */
 

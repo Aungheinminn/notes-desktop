@@ -1,8 +1,10 @@
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
+import { api } from "./api";
 import { NoteEditor } from "./editor/NoteEditor";
 import { t } from "./i18n";
-import { beforeClose, canSync, newNote, onBlur, onFocus, openSearch, relock, sync, useStore } from "./store";
+import { beforeClose, canFind, canSync, newNote, newNoteFromTaskbar, onBlur, onFocus, openFind, openSearch, relock, sync, useStore } from "./store";
 import { newFolder } from "./ui/actions";
 import { NoteList } from "./ui/NoteList";
 import { openLocked } from "./ui/locked";
@@ -28,6 +30,9 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
   const { dialog, pin } = useOverlay.getState();
+  const state = useStore.getState();
+  const findable = !dialog && !pin && !state.searching && canFind(state);
+  if (e.key === "F3" && findable && !state.find) openFind();
   if (!mod || e.altKey || dialog || pin) return;
   if (key === "n") {
     e.preventDefault();
@@ -41,7 +46,7 @@ function onKeyDown(e: KeyboardEvent) {
   } else if (!e.shiftKey && (key === "k" || key === "f")) {
     e.preventDefault();
     closeMenu();
-    openSearch();
+    if (key === "f" && findable) openFind(); else openSearch();
   }
 }
 
@@ -51,10 +56,22 @@ const LAST_SYNC_MS = 8_000;
 /** Locked notes left on screen are hidden again after this long without a key or the mouse. */
 const IDLE_MS = 5 * 60_000;
 
-function hideLocked() {
+function cancelPin() {
   const { pin } = useOverlay.getState();
   if (pin) { closePin(); pin.closed?.(); }
+}
+
+function hideLocked() {
+  cancelPin();
   void relock();
+}
+
+/** Closes what is in the way as Escape would. A dialog that can't be left, such as a new recovery key, stays in front. */
+function onNewNoteTask() {
+  closeMenu();
+  cancelPin();
+  document.querySelector("dialog[open]")?.dispatchEvent(new Event("cancel", { cancelable: true }));
+  void newNoteFromTaskbar();
 }
 
 /** The engine's own menu is only useful where there is text to cut, copy or paste. */
@@ -81,7 +98,10 @@ export function App() {
       if (!canSync(state) || !state.account.sync.hasChanges) return;
       await appWindow.hide();
       await Promise.race([sync({ retries: false, visible: false }), new Promise((resolve) => setTimeout(resolve, LAST_SYNC_MS))]);
+      // Opened again meanwhile.
+      if (await appWindow.isVisible()) e.preventDefault();
     });
+    const asked = listen("new-note", onNewNoteTask);
     addEventListener("focus", onFocus);
     addEventListener("blur", onBlur);
     return () => {
@@ -91,8 +111,11 @@ export function App() {
       removeEventListener("focus", onFocus);
       removeEventListener("blur", onBlur);
       void closing.then((stop) => stop());
+      void asked.then((stop) => stop());
     };
   }, []);
+
+  useEffect(() => { if (ready) api.setNewNoteTask(t("new_note")).catch(console.warn); }, [ready, lang]);
 
   // Keeps locked notes and PIN entry out of screenshots and screen sharing.
   useEffect(() => { void getCurrentWindow().setContentProtected(secret || secretDialog); }, [secret, secretDialog]);

@@ -1,17 +1,19 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { api, type Note } from "../api";
 import { t } from "../i18n";
 import { editorDate, noteTitle } from "../lib/notes";
 import { DEFAULT_ASPECT, docJsonOrNull, loadLines, plainText } from "../lib/richdoc";
-import { backToList, contentChanged, deleteForever, openedNote, restoreNote, useStore, type Session } from "../store";
+import { backToList, contentChanged, deleteForever, openedNote, openFind, restoreNote, useStore, type Session } from "../store";
 import { labelsDialog, noteMenu, shareDialog } from "../ui/actions";
 import { Icon, type IconName } from "../ui/Icon";
 import { openMenu, toast, under, useOverlay } from "../ui/overlay";
 import { markFresh } from "./blocks";
 import { formatState, insertBlock, toggleChecklist, toLastLine, type Command } from "./commands";
 import { linesFromDoc, linesToContent } from "./convert";
+import { findKey, setFindQuery } from "./find";
+import { FindBar } from "./FindBar";
 import { FormatPanel } from "./FormatPanel";
 import { extensions } from "./schema";
 
@@ -53,6 +55,12 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
   // Not the editor's own autofocus, which waits a frame and would miss a key typed right away.
   useLayoutEffect(() => { if (session.isNew) editor.view.focus(); }, [editor]);
 
+  const find = useStore((s) => s.find);
+  const query = find?.query ?? "";
+  useEffect(() => {
+    if (findKey.getState(editor.state)?.query !== query) editor.view.dispatch(setFindQuery(editor.state, query));
+  }, [editor, query]);
+
   const names = labels.filter((l) => note.labels.includes(l.id));
   const toEnd = () => {
     if (readOnly) return;
@@ -67,11 +75,13 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
         <div className="eh">
           <div><Back /></div><span />
           <div className="r">
+            {!note.locked && <Tool icon="Search" label={t("find_in_note")} keys="Ctrl+F" onClick={openFind} />}
             <button className="btn" type="button" onClick={() => void restoreNote(note.id)}><Icon name="Restore" size={15} />{t("restore")}</button>
             <button className="btn dan" type="button" onClick={() => void deleteForever(note.id)}>{t("delete_forever")}</button>
           </div>
         </div>
       ) : <Toolbar editor={editor} note={note} touched={touched} />}
+      {find && <FindBar editor={editor} query={query} focus={find.focus} />}
       {note.locked && readOnly ? <div className="nosel"><Icon name="Lock" size={28} /><span>{t("locked_preview")}</span></div> : <div className="es">
         <div className="ei">
           <p className="nd">{editorDate(note.updatedAt)}</p>
@@ -135,6 +145,7 @@ function Toolbar({ editor, note, touched }: { editor: Editor; note: Note; touche
       </div>
       <div className="r">
         <div className="pl">
+          <Tool icon="Search" label={t("find_in_note")} keys="Ctrl+F" onClick={openFind} />
           <Tool icon="Share" label={t("share")} onClick={() => { const { body } = content(editor); shareDialog(noteTitle(body) ?? t("new_note"), body); }} />
           <button className="ib" type="button" data-menu="more" aria-haspopup="true" aria-label={t("more")} title={t("more")} onClick={(e) => noteMenu(note, under(e.currentTarget, "right"), "more")}><b>⋯</b></button>
         </div>

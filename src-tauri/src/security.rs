@@ -13,7 +13,12 @@ impl Protect for WindowsAccount {
 }
 
 #[cfg(windows)]
-pub use notenest_winsec::{clear_clipboard, copy_secret, good_time_for_backup, hello_secret};
+pub use notenest_winsec::{clear_clipboard, copy_secret, good_time_for_backup, hello_secret, set_app_id};
+
+#[cfg(windows)]
+pub fn set_task(app_id: &str, title: &str, argument: &str) -> Result<(), String> {
+    notenest_winsec::set_task(app_id, title, argument).map_err(|e| e.to_string())
+}
 
 /// Locked notes need Windows; elsewhere the app only runs for development, without them.
 #[cfg(not(windows))]
@@ -43,3 +48,11 @@ pub fn copy_secret(_: &str) -> Option<u32> {
 
 #[cfg(not(windows))]
 pub fn clear_clipboard(_: u32) {}
+
+#[cfg(not(windows))]
+pub fn set_app_id(_: &str) {}
+
+#[cfg(not(windows))]
+pub fn set_task(_: &str, _: &str, _: &str) -> Result<(), String> {
+    Ok(())
+}

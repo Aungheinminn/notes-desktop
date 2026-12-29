@@ -157,7 +157,7 @@ impl Store {
     }
 
     /// Sync state stays, under the account it belongs to, so signing back in carries on. What is known about Drive
-    /// goes, as it only means something for this account. Google's permission isn't revoked: that would take it from
+    /// goes, as it only means something for this account, except which versions of the notes came from here. Google's permission isn't revoked: that would take it from
     /// the person's phones too.
     pub fn sign_out(&mut self) -> Result<()> {
         self.db.execute("DELETE FROM account", [])?;

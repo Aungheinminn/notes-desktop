@@ -2,6 +2,7 @@ mod account;
 mod commands;
 mod drive;
 mod security;
+mod tasks;
 mod update;
 
 use std::path::PathBuf;
@@ -26,17 +27,23 @@ fn open_store(app: &tauri::App) -> Result<Store, String> {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    security::set_app_id(&context.config().identifier);
     tauri::Builder::default()
         // Has to be the first plugin, so a second launch hands over before anything else starts.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(window) = app.get_webview_window("main") {
+                // Hidden while a closed app sends its last changes.
+                let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
+            tasks::pass_on(app, &args);
         }))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(tasks::asked_by(&std::env::args().collect::<Vec<_>>()))
         .setup(|app| {
             let store = open_store(app);
             app.manage(Notes(Mutex::new(store)));
@@ -100,7 +107,9 @@ pub fn run() {
             update::check_update,
             update::install_update,
             commands::open_link,
+            tasks::set_new_note_task,
+            tasks::take_new_note,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Notenest couldn't start");
 }

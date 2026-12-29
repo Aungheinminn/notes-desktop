@@ -1,15 +1,18 @@
 import { redo, undo } from "@tiptap/pm/history";
-import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import { NodeViewWrapper, useEditorState, type NodeViewProps } from "@tiptap/react";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { t } from "../i18n";
 import { Icon } from "../ui/Icon";
 import { lineAfter } from "./commands";
 import { removeBlock, takeFresh } from "./blocks";
+import { foundCells } from "./find";
 
 export function TableBlock({ node, editor, getPos, updateAttributes }: NodeViewProps) {
   const rows = node.attrs.rows as string[][];
   const wrapper = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(false);
+  // Not from the node view's decorations: Tiptap doesn't draw it again when only those change.
+  const found = useEditorState({ editor, selector: ({ editor: e }) => foundCells(e.state, getPos()) });
   const cell = useRef({ row: rows.length - 1, column: rows[0].length - 1 });
   /** A cell to focus once the row or column holding it has been drawn. */
   const next = useRef<{ row: number; column: number } | null>(null);
@@ -38,6 +41,11 @@ export function TableBlock({ node, editor, getPos, updateAttributes }: NodeViewP
   const edit = (row: number, column: number, text: string) => {
     const clean = text.replace(/\r?\n/g, " ");
     updateAttributes({ rows: rows.map((r, i) => (i === row ? r.with(column, clean) : r)) });
+  };
+
+  const mark = (row: number, column: number) => {
+    const current: boolean | undefined = found[`${row}-${column}`];
+    return current === undefined ? undefined : current ? "fd cur" : "fd";
   };
 
   const onKeyDown = (e: KeyboardEvent, row: number, column: number) => {
@@ -71,7 +79,7 @@ export function TableBlock({ node, editor, getPos, updateAttributes }: NodeViewP
             {rows.map((r, row) => (
               <tr key={row}>
                 {r.map((text, column) => (
-                  <td key={column}>
+                  <td key={column} className={mark(row, column)}>
                     <textarea rows={1} value={text} placeholder=" " readOnly={!editor.isEditable} spellCheck={false} data-cell={`${row}-${column}`}
                       aria-label={t("table_cell", row + 1, column + 1)}
                       onFocus={() => { cell.current = { row, column }; }}
