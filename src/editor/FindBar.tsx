@@ -37,14 +37,14 @@ export function FindBar({ editor, query, focus }: { editor: Editor; query: strin
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const { menu, dialog, pin } = useOverlay.getState();
-      if (e.defaultPrevented && e.key !== "F3") return;
       if (e.isComposing || menu || dialog || pin || useStore.getState().searching) return;
       if (e.key === "F3") step(e.shiftKey ? -1 : 1);
-      else if (e.key === "Escape") close();
+      else if (e.key === "Escape" && !editor.view.dom.querySelector(".drw.act")) close();
     };
-    // On the window, so whatever else Escape closes gets it first.
-    addEventListener("keydown", onKeyDown);
-    return () => removeEventListener("keydown", onKeyDown);
+    // Before anything else gets the key: the editor marks every Escape as handled, and what else it closes must still
+    // be open to tell that this one isn't for the search.
+    addEventListener("keydown", onKeyDown, true);
+    return () => removeEventListener("keydown", onKeyDown, true);
   });
 
   const onEnter = (e: ReactKeyboardEvent) => {

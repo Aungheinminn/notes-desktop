@@ -46,7 +46,7 @@ export function DrawingBlock({ node, editor, getPos, updateAttributes, deleteNod
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => { if (!wrapper.current?.contains(e.target as globalThis.Node)) done(); };
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); done(); } };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);
     return () => {
