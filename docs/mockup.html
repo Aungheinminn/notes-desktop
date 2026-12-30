@@ -87,7 +87,9 @@ table.dt { border-collapse: collapse; width: 100%; font-size: 14px; }
 .app[lang="my"] { line-height: 1.75; }
 .app :focus-visible { outline-color: var(--accent); outline-offset: -2px; }
 .tb { flex: none; height: 38px; display: flex; align-items: center; gap: 10px; padding-left: 6px; font-size: 12px; user-select: none; }
-.tb .ham { display: none; }
+.tb .ham, .tb .upd { display: none; }
+.tb .upd { height: 26px; padding: 0 10px; border-radius: 13px; background: var(--sel); color: var(--accent); font-weight: 600; white-space: nowrap; }
+.tb .upd:hover { background: var(--press); }
 .tb .logo { width: 20px; height: 20px; border-radius: 5px; margin-left: 6px; }
 .tb .sp { flex: 1; }
 .cb { width: 46px; height: 38px; display: grid; place-items: center; }
@@ -144,6 +146,8 @@ table.dt { border-collapse: collapse; width: 100%; font-size: 14px; }
 .row:hover { background: var(--hover); }
 .row[aria-current="true"] { background: var(--sel); font-weight: 600; }
 .row.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.row.upd { color: var(--accent); font-weight: 600; }
+.prog { display: block; width: 100%; height: 6px; margin-bottom: 6px; accent-color: var(--accent); }
 .dot { width: 12px; height: 12px; border-radius: 50%; margin: 0 3px; flex: none; }
 .gap { height: 12px; }
 .side-e { margin: 2px 10px 6px; font-size: 12px; line-height: 1.45; color: var(--sec); }
@@ -379,6 +383,7 @@ button.sr:hover:not(:disabled) { background: var(--hover); } button.sr:disabled 
 .veil { display: none; }
 
 .app.w-md .tb .ham, .app.w-sm .tb .ham { display: grid; }
+.app.w-md .tb .upd, .app.w-sm .tb .upd { display: block; }
 .app.w-md .side, .app.w-sm .side { position: absolute; z-index: 20; inset: 0 auto 0 0; width: 264px; background: var(--bg); box-shadow: var(--pop-sh); display: none; }
 .app.w-md.nav .side, .app.w-sm.nav .side { display: flex; }
 .app.w-md.nav .veil, .app.w-sm.nav .veil { display: block; position: absolute; inset: 0; z-index: 19; background: var(--scrim); }
@@ -442,6 +447,8 @@ const NEW = {
   type_pin: "Type 4 numbers", locked_preview: "This note is locked, so its text stays hidden here.", close_note: "Closing Notenest saves your notes and syncs quietly.", opens: "Opens %s in your browser", hue: "Hue",
 };
 const NEWMY = {"find_in_note": "မှတ်စုထဲတွင် ရှာရန်", "find_previous": "ရှေ့တစ်ခု", "find_next": "နောက်တစ်ခု", "find_count": "%s / %s", "find_none": "မတွေ့ပါ", "theme": "အပြင်အဆင်", "recent": "မကြာသေးမီက", "prev_colors": "ရှေ့အရောင်များ", "next_colors": "နောက်ထပ်အရောင်များ", "sync_now": "ယခု စင့်ခ်လုပ်မည်", "more": "နောက်ထပ်", "open_menu": "မီနူးဖွင့်ရန်", "pick_note": "ဖတ်ရန် သို့မဟုတ် ပြင်ရန် မှတ်စုတစ်ခုကို ရွေးပါ။", "copy_text": "စာသားကူးမည်", "copied": "ကူးပြီးပါပြီ", "mail": "အီးမေးလ်", "type_pin": "ဂဏန်း ၄ လုံး ရိုက်ပါ", "locked_preview": "ဤမှတ်စုကို လော့ခ်ချထားသဖြင့် စာသားကို ဤနေရာတွင် မပြပါ။", "hue": "အရောင်သွေး", "search_in": "%1$s ထဲတွင် ရှာမည်", "share_with": "“%1$s” ကို မျှဝေမည်", "last_ago": "နောက်ဆုံး စင့်ခ်လုပ်ချိန်- %1$s", "search_ph": "မှတ်စုများ ရှာရန် (Ctrl+K)", "browser": "သင့်ဘရောက်ဇာတွင် Google သို့ ဆက်လက် ဝင်ပါ။", "search_keys": "↑↓ ရွှေ့ရန်|Enter ဖွင့်ရန်|Esc ပိတ်ရန်", "use_hello": "Windows Hello ကို သုံးမည်", "close_note": "Notenest ကို ပိတ်လျှင် မှတ်စုများကို သိမ်းပြီး တိတ်တဆိတ် စင့်ခ်လုပ်ပါမည်။", "opens": "%s ကို သင့်ဘရောက်ဇာတွင် ဖွင့်ပါမည်"};
+Object.assign(NEW, {"about": "About", "version": "Version %1$s", "check_updates": "Check for updates", "checking_updates": "Checking…", "up_to_date": "You have the latest version.", "update_to": "Update to %1$s", "update_title": "Notenest %1$s is ready", "update_message": "Notenest closes, updates and opens again by itself. Your notes stay as they are.", "update_now": "Update now", "update_later": "Later", "update_downloading": "Downloading… %1$d%"}, { update_done: "Notenest closes here and opens again as %s" });
+Object.assign(NEWMY, {"about": "အကြောင်း", "version": "ဗားရှင်း %1$s", "check_updates": "အပ်ဒိတ် စစ်ဆေးမည်", "checking_updates": "စစ်ဆေးနေပါသည်…", "up_to_date": "နောက်ဆုံးဗားရှင်းကို သုံးနေပါသည်။", "update_to": "%1$s သို့ အပ်ဒိတ်လုပ်မည်", "update_title": "Notenest %1$s ရရှိနိုင်ပါပြီ", "update_message": "Notenest ကို ပိတ်၍ အပ်ဒိတ်လုပ်ပြီး အလိုအလျောက် ပြန်ဖွင့်ပါမည်။ သင့်မှတ်စုများ မပြောင်းလဲပါ။", "update_now": "ယခု အပ်ဒိတ်လုပ်မည်", "update_later": "နောက်မှ", "update_downloading": "ဒေါင်းလုဒ်လုပ်နေပါသည်… %1$d%"});
 const DAY = 864e5, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ic = (n, z = 18) => { const [w, ps] = ICONS[n]; return `<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ps.map(([d, f]) => `<path d="${d}"${f ? ' fill="currentColor"' : ""}/>`).join("")}</svg>`; };
@@ -500,6 +507,7 @@ function fresh() {
     theme: base.theme, lang: base.lang, width: base.width, sort: "edited", group: true, size: "medium", ruled: false, colors: true, fold: false, open: { labels: true, colors: false }, auto: "daily",
     me: { name: "Mia Tan", mail: "mia@example.com" }, signing: false, access: "approved", syncOn: true, asking: false, deleting: false, pin: "1234", vault: true, tries: 5,
     drive: { busy: null, last: now - 3 * 36e5, lastLocked: now - 3 * 36e5, key: true, lockedDirty: false, paused: false }, sync: "idle", lastSync: now - 12 * 6e4, waiting: false,
+    version: "0.3.1", newer: null, update: null, checking: false,
     view: { t: "list" }, sel: 1, chip: 0, q: "", searching: false, tok: null, step: null, pane: "list",
   };
 }
@@ -557,7 +565,7 @@ function sections(list) {
 }
 
 /* ---------- drawing the window ---------- */
-app.innerHTML = `<div class="tb"><button class="ib ham" type="button" data-a="nav">${ic("ListBulleted", 16)}</button>${LOGO}<span>Notenest</span><span class="sp"></span>
+app.innerHTML = `<div class="tb"><button class="ib ham" type="button" data-a="nav">${ic("ListBulleted", 16)}</button>${LOGO}<span>Notenest</span><span class="sp"></span><button class="upd" type="button" data-a="askupdate" hidden></button>
   <button class="cb" type="button" data-a="min" aria-label="Minimize"><svg viewBox="0 0 10 10" stroke="currentColor"><path d="M0 5h10"/></svg></button><button class="cb" type="button" data-a="max" aria-label="Maximize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></button><button class="cb x" type="button" data-a="min" aria-label="Close"><svg viewBox="0 0 10 10" stroke="currentColor"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>
   <div class="cols"><nav class="side" id="side"></nav><div class="veil" data-a="nav"></div><section class="list" id="list"><div class="list-h"><div class="lt" id="lt"></div></div><div class="chipw" id="chipw"><div id="chips" class="chips" role="radiogroup"></div><div class="chn lf" hidden><button type="button" data-a="chipmove" data-id="-1">${ic("Chevron", 16)}</button></div><div class="chn rt" hidden><button type="button" data-a="chipmove" data-id="1">${ic("Chevron", 16)}</button></div></div><div class="list-b" id="lb"></div></section><section class="note" id="note"></section><section class="set" id="set" hidden></section></div><div class="spot" id="sp" role="dialog" aria-modal="true" hidden><div class="spb"><div class="find" id="find"></div><div class="sres" id="sres" role="listbox"></div><div class="skeys" id="skeys"></div></div></div><div id="ov"></div><div id="tst" role="status"></div>`;
 const side = $("#side"), lb = $("#lb"), note = $("#note"), ov = $("#ov"), find = $("#find");
@@ -578,6 +586,7 @@ function shell() {
 function fit() { const w = app.clientWidth; app.classList.toggle("w-md", w < 940 && w >= 640); app.classList.toggle("w-sm", w < 640); }
 
 function sidebar() {
+  const up = $(".tb .upd", app); up.hidden = !S.update; up.textContent = S.update ? t("update_to", S.update) : "";
   const v = S.view, on = (c) => c ? ' aria-current="true"' : "", L = v.t === "list";
   const row = (a, id, icon, name, c, cur, extra = "") => `<button class="row" type="button" data-a="${a}" data-id="${id}"${on(cur)}${extra}>${icon}<span class="n">${esc(name)}</span><span class="c">${c}</span></button>`;
   const head = (k, n) => `<button class="sht" type="button" data-a="foldside" data-id="${k}" aria-expanded="${S.open[k]}">${ic("Chevron", 13)}${t(k)}${S.open[k] ? "" : `<span class="c">${n}</span>`}</button>`;
@@ -593,7 +602,7 @@ function sidebar() {
     ${S.labels.length ? [...S.labels].sort((a, b) => a.name.localeCompare(b.name)).filter((l) => S.open.labels || (L && v.label === l.id)).map((l) => row("label", l.id, ic("Tag"), l.name, all.filter((n) => n.labels.includes(l.id)).length, L && v.label === l.id)).join("") : S.open.labels ? `<p class="side-e">${t("no_labels_yet")}</p>` : ""}
     ${S.colors ? `<div class="sh">${head("colors", 9)}</div>${CN.slice(1).map((_, i) => !S.open.colors && !onColor(i + 1) ? "" : row("color", i + 1, `<i class="dot" style="background:var(--nc${i + 1})"></i>`, cname(i + 1), all.filter((n) => n.color === i + 1).length, onColor(i + 1))).join("")}` : ""}
     </div>
-    <div class="side-f">${dead().length ? row("deleted", "", ic("Delete"), t("recently_deleted"), dead().length, v.t === "deleted") : ""}${syncs() ? `<div class="sync" role="status">${sy}</div>` : ""}<button class="row" type="button" data-a="settings"${on(v.t === "settings")}>${ic("Settings")}<span class="n">${t("settings")}</span></button></div>`;
+    <div class="side-f">${dead().length ? row("deleted", "", ic("Delete"), t("recently_deleted"), dead().length, v.t === "deleted") : ""}${syncs() ? `<div class="sync" role="status">${sy}</div>` : ""}${S.update ? `<button class="row upd" type="button" data-a="askupdate">${ic("Restore")}<span class="n">${t("update_to", S.update)}</span></button>` : ""}<button class="row" type="button" data-a="settings"${on(v.t === "settings")}>${ic("Settings")}<span class="n">${t("settings")}</span></button></div>`;
   $(".side-s", side).scrollTop = top;
 }
 
@@ -901,7 +910,8 @@ function settings() {
   <h3>${t("appearance")}</h3><div class="sg">${drop("theme", t("theme"))}${drop("lang", t("language"))}</div>
   <h3>${t("notes")}</h3><div class="sg">${drop("sort", t("sort_by"))}${sw("group", t("group_by_date"), S.sort === "title" ? t("group_by_date_title_hint") : "", S.sort === "title")}</div>
   <h3>${t("editor_section")}</h3><div class="sg">${drop("size", t("text_size"))}${sw("ruled", t("line_dividers"), t("line_dividers_hint"))}${sw("colors", t("note_colors_setting"), t("note_colors_setting_hint"))}</div>
-  <h3>${t("locked_notes")}</h3><div class="sg">${act("changepin", t(S.pin ? "change_pin" : "set_up_pin"), { go: true })}${S.pin ? act("removepin", t("remove_pin"), { red: true }) : ""}</div></div>`;
+  <h3>${t("locked_notes")}</h3><div class="sg">${act("changepin", t(S.pin ? "change_pin" : "set_up_pin"), { go: true })}${S.pin ? act("removepin", t("remove_pin"), { red: true }) : ""}</div>
+  <h3>${t("about")}</h3><div class="sg"><div class="sr"><span class="l">${t("app_name")}<small>${t("version", S.version)}</small></span>${S.update ? `<button class="btn pri" type="button" data-a="askupdate">${t("update_to", S.update)}</button>` : `<button class="btn" type="button" data-a="checkupdate"${S.checking ? " disabled" : ""}>${t(S.checking ? "checking_updates" : "check_updates")}</button>`}</div></div></div>`;
   el.scrollTop = top;
 }
 
@@ -1012,7 +1022,24 @@ function customColor(at) {
 }
 function recolor(c) { if (ed && range) { ed.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(range); } inline("foreColor", c); range = null; formatPanel(); }
 
+function checkUpdate() {
+  S.checking = true; settings();
+  later(() => { S.checking = false; S.update = S.newer; sidebar(); if (S.view.t === "settings") settings(); if (!S.update) toast(t("up_to_date")); }, 900);
+}
+/** The percent downloaded, or nothing before the person has said yes. */
+function askUpdate(pc) {
+  const busy = pc !== undefined, small = (x) => `<small class="sec">${x}</small>`;
+  dialog({ h: t("update_title", S.update), p: t("update_message"), sticky: busy, body: busy ? `<div role="status"><progress class="prog" max="100" value="${pc}" aria-label="${t("update_downloading", pc)}"></progress>${small(t("update_downloading", pc))}</div>` : "",
+    acts: [{ l: t("update_later") }, { l: t("update_now"), pri: true, keep: true, f: () => installUpdate(0) }] });
+  if (busy) $$(".ac .btn", ov).forEach((b) => { b.disabled = true; });
+}
+function installUpdate(pc) {
+  if (pc <= 100) { askUpdate(pc); return later(() => installUpdate(pc + 10), 160); }
+  const v = S.update; closeDlg(); Object.assign(S, { version: v, update: null, newer: null }); render(); toast(t("update_done", v));
+}
+
 const A = {
+  checkupdate: checkUpdate, askupdate: () => askUpdate(),
   nav: () => app.classList.toggle("nav"), min: () => toast(t("close_note")), max: () => { S.width = base.width = S.width === "wide" ? "mid" : "wide"; shell(); },
   all: () => go({ t: "list" }), folder: (id) => go({ t: "list", folder: id }), label: (id) => go({ t: "list", label: id }), prio: () => go({ t: "list", prio: true }), color: (id) => go({ t: "list" }, id), deleted: () => go({ t: "deleted" }), settings: () => go({ t: "settings" }),
   new: newNote, newfolder: newFolder, newlabel: () => newLabel(), sync: () => sync(), open: openNote, back: () => { leave(); S.pane = "list"; render(); }, fold: () => { S.fold = !S.fold; list(); },
@@ -1179,6 +1206,14 @@ const SC = [
     ["dkey", "Your recovery key", "Shown once. Only the buttons close it. The real app also hides it from screenshots and clears it from the clipboard.", () => { setTo(); showKey(); }], ["denter", "Enter a recovery key", "", () => { setTo(); enterKey(); }], ["dwrong", "Wrong recovery key", "", () => { setTo(); enterKey(true); $("input", ov).value = "7KQM-2XWP-H9TR-4DVN-C8FJ-0000"; }],
     ["dnew", "New recovery key", "", () => { setTo(); A.newkey(); }], ["dreset", "Reset the locked-notes key", "", () => { setTo(); A.resetkey(); }], ["drestore", "Restore", "", () => { setTo(); askRestore(); }], ["dreplace", "Replace this PC’s notes", "", () => { setTo(); askReplace(); }],
     ["drestored", "Restored", "", () => { setTo(); toast(t("drive_restored_conflicts", 4, 2, 1)); }], ["doffline", "Can’t reach Drive", "", () => { setTo(); toast(t("drive_offline")); }]]],
+  ["Updates", [
+    ["about", "About", "The last section in Settings: the version, and a button that looks for a newer one. Notenest also looks by itself when it opens. Click Check for updates to find one.", () => { S.newer = "0.4.0"; setTo(t("about")); }],
+    ["uplatest", "Already up to date", "", () => { setTo(t("about")); toast(t("up_to_date")); }],
+    ["upfound", "New version", "It shows above Settings in the sidebar. Nothing pops up by itself.", () => { S.update = "0.4.0"; render(); }],
+    ["upnarrow", "New version, medium window", "With the sidebar tucked away, the update sits in the title bar.", () => { S.update = "0.4.0"; S.width = "mid"; render(); }],
+    ["upabout", "New version, in Settings", "The button in About changes too.", () => { S.update = "0.4.0"; setTo(t("about")); }],
+    ["upask", "Update now or later", "Nothing downloads until you choose Update now.", () => { S.update = "0.4.0"; render(); askUpdate(); }],
+    ["upbusy", "Downloading", "Notenest then closes, updates and opens again. What you typed is saved first.", () => { S.update = "0.4.0"; render(); askUpdate(40); }]]],
   ["Look", [
     ["dark", "Dark theme", "", () => { S.theme = "dark"; show("Team offsite"); }], ["burmese", "Burmese", "The Android app’s translations, reworded for a PC.", () => { S.lang = "my"; render(); }],
     ["mid", "Medium window", "The sidebar tucks behind the menu button.", () => { S.width = "mid"; render(); app.classList.add("nav"); }], ["slim", "Narrow window", "One pane at a time, like the phone. Handy when snapped to the side of the screen.", () => { S.width = "slim"; S.pane = "list"; render(); }]]],
