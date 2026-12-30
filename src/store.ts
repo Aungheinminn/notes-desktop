@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { api, DEFAULT_SETTINGS, type Account, type DriveStatus, type Folder, type Label, type Note, type Settings, type SignInResult, type VaultStatus } from "./api";
-import { setLang, t, type Lang } from "./i18n";
-import { arrange, DEFAULT_FOLDER_ID, folderName, inView, type View } from "./lib/notes";
+import { setLang, t, tn, type Lang } from "./i18n";
+import { nameInKashy, namesSettled, paymentCount, readKashy } from "./kashy";
+import { arrange, DEFAULT_FOLDER_ID, folderName, inView, noteTitle, type View } from "./lib/notes";
 import { toast } from "./ui/overlay";
 
 /** A new note's id until it has text. It is only stored then, so opening the editor and leaving adds nothing. */
@@ -141,7 +142,7 @@ async function save(key: number, { body, doc }: Content, draft: Note | null) {
     if (saved) set((s) => (saved.locked ? { lockedNotes: swap(s.lockedNotes) } : { notes: swap(s.notes) }));
     return;
   }
-  if (!draft || !body.trim()) return;
+  if (!draft || (!body.trim() && !draft.budget)) return;
   const saved = await api.createNote({ ...draft, body, doc });
   if (!saved) return;
   noteOf.set(key, saved);
@@ -160,15 +161,37 @@ async function rescue(key: number, gone: Note, { body, doc }: Content) {
 
 /** Finishes with the open note: saves it, or drops it when it was left empty. */
 async function leave(): Promise<boolean> {
+  const stay = get().session;
   if (!(await flush())) return false;
+  tellTitle(stay);
   const note = openedNote(get());
-  if (note && note.deletedAt === null && !note.body.trim()) {
+  if (note && note.deletedAt === null && !note.body.trim() && !isKept(note)) {
     if (note.id !== DRAFT_ID) await enqueue(() => api.discardNote(note.id));
     set((s) => ({ draft: null, notes: s.notes.filter((n) => n.id !== note.id), lockedNotes: s.lockedNotes.filter((n) => n.id !== note.id) }));
   }
   return true;
 }
-export const beforeClose = leave;
+export async function beforeClose(): Promise<boolean> {
+  const left = await leave();
+  await namesSettled();
+  return left;
+}
+
+/** An empty note stays while it has a budget, as its payments belong to it. */
+const isKept = (note: Note) => note.budget > 0 && note.id !== DRAFT_ID;
+
+/** The note's payments in Kashy go by its title. */
+function tellTitle(stay: Session | null) {
+  const id = stay && noteOf.get(stay.key)?.id;
+  const note = id && allNotes(get()).find((n) => n.id === id);
+  if (!note || note.locked || note.deletedAt !== null) return;
+  if (note.budget || noteTitle(stay!.body) !== noteTitle(note.body)) nameInKashy(note.id);
+}
+
+/** Saves what was typed, and gives the open note's id once it has one. */
+export async function savedId(): Promise<number | null> {
+  return (await flush()) ? get().session?.noteId || null : null;
+}
 
 /* ---------- loading and changing ---------- */
 
@@ -215,6 +238,7 @@ export async function start() {
     void onOpened();
     scheduleAutoBackup();
     checkForUpdateOnOpen();
+    api.kashyHideLocked().catch(console.error);
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -272,9 +296,10 @@ export const setColorFilter = (color: number) => set({ color });
 /** Opens at once and leaves the last note behind it, so the first letters typed never go missing. */
 export function newNote() {
   const last = openedNote(get());
+  const stay = get().session;
   const text = pending.get(get().session?.key ?? -1)?.().body ?? last?.body ?? "";
-  void flush();
-  if (last && last.deletedAt === null && !text.trim()) {
+  void flush().then((saved) => { if (saved) tellTitle(stay); });
+  if (last && last.deletedAt === null && !text.trim() && !isKept(last)) {
     if (last.id !== DRAFT_ID) void enqueue(() => api.discardNote(last.id)).catch(console.error);
     set((s) => ({ notes: s.notes.filter((n) => n.id !== last.id), lockedNotes: s.lockedNotes.filter((n) => n.id !== last.id) }));
   }
@@ -285,7 +310,7 @@ export function newNote() {
   const now = Date.now();
   const draft: Note = {
     id: DRAFT_ID, folderId: folder ?? DEFAULT_FOLDER_ID, body: "", doc: null, createdAt: now, updatedAt: now,
-    pinned: false, deletedAt: null, color: 0, priority, locked, labels: label ? [label] : [],
+    pinned: false, deletedAt: null, color: 0, priority, budget: 0, locked, labels: label ? [label] : [],
   };
   set({ view, color: 0, draft, session: { key: ++sessionKey, noteId: DRAFT_ID, body: "", doc: null, isNew: true }, pane: "note", sidebarOpen: false, searching: false, find: null });
 }
@@ -332,13 +357,16 @@ export const openFind = () => set((s) => (s.session ? { find: { noteId: s.sessio
 const editDraft = (patch: Partial<Note>) => set((s) => (s.draft ? { draft: { ...s.draft, ...patch } } : {}));
 
 /** A draft has no row yet, so its changes wait with it. It may get one while typing is flushed. */
-async function changeNote(id: number, patch: Partial<Note>, work: (id: number) => Promise<void>) {
+async function changeNote(id: number, patch: Partial<Note>, work: (id: number) => Promise<void>): Promise<boolean> {
   if (id === DRAFT_ID) {
     await flush();
-    if (get().draft) return editDraft(patch);
+    if (get().draft) {
+      editDraft(patch);
+      return true;
+    }
     id = get().session?.noteId ?? DRAFT_ID;
   }
-  await change(() => work(id));
+  return change(() => work(id));
 }
 
 export async function setPinned(note: Note, pinned: boolean) {
@@ -346,6 +374,8 @@ export async function setPinned(note: Note, pinned: boolean) {
   await changeNote(note.id, { pinned }, (id) => api.setPinned(id, pinned));
 }
 export const setPriority = (note: Note, priority: boolean) => changeNote(note.id, { priority }, (id) => api.setPriority(id, priority));
+/** In hundredths of a kyat; 0 takes it off. */
+export const setBudget = (note: Note, budget: number) => changeNote(note.id, { budget }, (id) => api.setBudget(id, budget));
 export const setNoteColor = (note: Note, color: number) => changeNote(note.id, { color }, (id) => api.setColor(id, color));
 export const moveNote = (note: Note, folderId: number) => changeNote(note.id, { folderId }, (id) => api.moveNote(id, folderId));
 export const setNoteLabel = (note: Note, labelId: number, on: boolean) =>
@@ -354,8 +384,11 @@ export const setNoteLabel = (note: Note, labelId: number, on: boolean) =>
 export async function deleteNote(note: Note) {
   const open = get().session?.noteId === note.id;
   const row = await settle(note);
-  if (row) await change(() => api.deleteNote(row.id));
+  const deleted = row && (await change(() => api.deleteNote(row.id))) ? row : null;
   if (open) await openFirst();
+  if (!deleted || deleted.locked) return;
+  const paid = await paymentCount(deleted.id);
+  if (paid) toast(tn("note_deleted_payments", paid));
 }
 
 async function afterDeleted(id: number | null) {
@@ -449,6 +482,8 @@ const FOCUS_SYNC_MS = 60_000;
 
 /** Coming back to the window counts as opening the app, unless it was only a moment. */
 export function onFocus() {
+  const note = openedNote(get());
+  if (note && !note.locked && note.deletedAt === null) void readKashy(note.id);
   const last = get().account.sync.lastSyncAt ?? 0;
   if (Date.now() - last > FOCUS_SYNC_MS) void onOpened();
 }
@@ -581,17 +616,19 @@ export async function lockNote(note: Note) {
   if (!row) return;
   let before: Note | null = null;
   if (!(await change(async () => { before = await api.lockNote(row.id); }))) return;
+  nameInKashy(row.id);
   if (open) await openFirst();
   const was = before as Note | null;
-  toast(t("note_locked_hidden"), t("undo"), () => { if (was) void change(() => api.undoLock(was.id, was.body, was.doc)); });
+  toast(t("note_locked_hidden"), t("undo"), () => { if (was) void change(() => api.undoLock(was.id, was.body, was.doc)).then(() => nameInKashy(was.id)); });
 }
 
 export async function unlockNote(note: Note) {
   const open = get().session?.noteId === note.id;
   const row = await settle(note);
   if (!row || !(await change(() => api.unlockNote(row.id)))) return;
+  nameInKashy(row.id);
   if (open) await openFirst();
-  toast(t("note_unlocked", nameOfFolder(row.folderId)), t("undo"), () => void change(() => api.lockNote(row.id)));
+  toast(t("note_unlocked", nameOfFolder(row.folderId)), t("undo"), () => void change(() => api.lockNote(row.id)).then(() => nameInKashy(row.id)));
 }
 
 export async function refreshVault(): Promise<VaultStatus> {

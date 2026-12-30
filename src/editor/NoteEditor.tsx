@@ -6,7 +6,9 @@ import { t } from "../i18n";
 import { editorDate, noteTitle } from "../lib/notes";
 import { DEFAULT_ASPECT, docJsonOrNull, loadLines, plainText } from "../lib/richdoc";
 import { backToList, contentChanged, deleteForever, openedNote, openFind, restoreNote, useStore, type Session } from "../store";
+import { readKashy } from "../kashy";
 import { labelsDialog, noteMenu, shareDialog } from "../ui/actions";
+import { BudgetBar, BudgetedText, openBudget, useBudgetEditor } from "../ui/budget";
 import { Icon, type IconName } from "../ui/Icon";
 import { openMenu, toast, under, useOverlay } from "../ui/overlay";
 import { markFresh } from "./blocks";
@@ -55,6 +57,10 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
   // Not the editor's own autofocus, which waits a frame and would miss a key typed right away.
   useLayoutEffect(() => { if (session.isNew) editor.view.focus(); }, [editor]);
 
+  useBudgetEditor(editor, touched);
+  const canBudget = !readOnly && !note.locked;
+  useEffect(() => { if (canBudget) void readKashy(note.id); }, [canBudget, note.id]);
+
   const find = useStore((s) => s.find);
   const query = find?.query ?? "";
   useEffect(() => {
@@ -86,17 +92,18 @@ function OpenNote({ session, note }: { session: Session; note: Note }) {
         <div className="ei">
           <p className="nd">{editorDate(note.updatedAt)}</p>
           {names.length > 0 && <div className="lch">{names.map((l) => <button key={l.id} type="button" disabled={readOnly} onClick={() => labelsDialog(note)}><Icon name="Tag" size={12} />{l.name}</button>)}</div>}
-          <EditorContent editor={editor} />
+          <BudgetedText editor={editor} note={note}><EditorContent editor={editor} /></BudgetedText>
           <div className="rest" onMouseDown={(e) => { e.preventDefault(); toEnd(); }} />
         </div>
       </div>}
+      {canBudget && <BudgetBar note={note} />}
     </section>
   );
 }
 
-function Tool({ icon, label, keys, onClick, disabled, pressed }: { icon: IconName; label: string; keys?: string; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
+function Tool({ icon, label, keys, onClick, disabled, pressed, ...rest }: { icon: IconName; label: string; keys?: string; onClick: () => void; disabled?: boolean; pressed?: boolean; "data-budget"?: boolean }) {
   return (
-    <button className="ib" type="button" aria-label={label} title={keys ? `${label} (${keys})` : label} disabled={disabled} aria-pressed={pressed} onClick={onClick}>
+    <button className="ib" type="button" aria-label={label} title={keys ? `${label} (${keys})` : label} disabled={disabled} aria-pressed={pressed} onClick={onClick} {...rest}>
       <Icon name={icon} size={17} />
     </button>
   );
@@ -142,6 +149,7 @@ function Toolbar({ editor, note, touched }: { editor: Editor; note: Note; touche
         <Tool icon="Checklist" label={t("checklist")} pressed={check} onClick={() => add(toggleChecklist)} />
         <Tool icon="Table" label={t("table")} onClick={() => block("table", { rows: [["", ""], ["", ""]] })} />
         <Tool icon="Nib" label={t("drawing")} onClick={() => block("drawing", { aspect: DEFAULT_ASPECT, strokes: [] })} />
+        {!note.locked && <Tool icon="Wallet" label={t("budget")} pressed={note.budget > 0} onClick={() => void openBudget(note)} data-budget />}
       </div>
       <div className="r">
         <div className="pl">

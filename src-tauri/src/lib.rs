@@ -1,6 +1,7 @@
 mod account;
 mod commands;
 mod drive;
+mod kashy;
 mod security;
 mod tasks;
 mod update;
@@ -65,6 +66,7 @@ pub fn run() {
             commands::discard_note,
             commands::set_pinned,
             commands::set_priority,
+            commands::set_budget,
             commands::set_color,
             commands::move_note,
             commands::set_label,
@@ -109,6 +111,11 @@ pub fn run() {
             drive::drive_auto,
             drive::copy_secret,
             drive::clear_clipboard,
+            kashy::kashy_spending,
+            kashy::kashy_save,
+            kashy::kashy_delete,
+            kashy::kashy_name_note,
+            kashy::kashy_hide_locked,
             update::check_update,
             update::install_update,
             commands::open_link,

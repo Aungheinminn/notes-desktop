@@ -23,6 +23,7 @@ pub(crate) struct NoteRow {
     pub color: i64,
     pub locked: bool,
     pub priority: bool,
+    pub budget: i64,
     pub uid: String,
 }
 
@@ -62,6 +63,9 @@ pub(crate) struct IncomingNote {
     /// None from an app version that didn't know priority notes, which keeps the mark here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<bool>,
+    /// None from an app version that didn't know budgets, which keeps the one here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -94,6 +98,7 @@ fn note_row(r: &Row) -> rusqlite::Result<NoteRow> {
         color: r.get("color")?,
         locked: r.get("locked")?,
         priority: r.get("priority")?,
+        budget: r.get("budget")?,
         uid: r.get("uid")?,
     })
 }
@@ -136,9 +141,9 @@ pub(crate) fn labels_of(db: &Connection) -> Result<HashMap<i64, Vec<i64>>> {
 
 fn insert(db: &Connection, n: &NoteRow, labels: &[i64]) -> Result<()> {
     db.execute(
-        "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, deletedAt, color, locked, priority, uid)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-        params![n.folder_id, n.body, n.doc, n.created_at, n.updated_at, n.changed_at, n.pinned, n.deleted_at, n.color, n.locked, n.priority, n.uid],
+        "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, deletedAt, color, locked, priority, budget, uid)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![n.folder_id, n.body, n.doc, n.created_at, n.updated_at, n.changed_at, n.pinned, n.deleted_at, n.color, n.locked, n.priority, n.budget, n.uid],
     )?;
     put_labels(db, db.last_insert_rowid(), labels)
 }
@@ -200,8 +205,8 @@ fn same_text(a: &NoteRow, b: &NoteRow) -> bool {
 fn update(db: &Connection, id: i64, n: &NoteRow) -> Result<()> {
     db.execute(
         "UPDATE notes SET folderId = ?2, body = ?3, doc = ?4, createdAt = ?5, updatedAt = ?6, changedAt = ?7, pinned = ?8, deletedAt = ?9,
-         color = ?10, locked = ?11, priority = ?12 WHERE id = ?1",
-        params![id, n.folder_id, n.body, n.doc, n.created_at, n.updated_at, n.changed_at, n.pinned, n.deleted_at, n.color, n.locked, n.priority],
+         color = ?10, locked = ?11, priority = ?12, budget = ?13 WHERE id = ?1",
+        params![id, n.folder_id, n.body, n.doc, n.created_at, n.updated_at, n.changed_at, n.pinned, n.deleted_at, n.color, n.locked, n.priority, n.budget],
     )?;
     Ok(())
 }
@@ -245,6 +250,7 @@ pub(crate) fn restore(
             color: theirs.color,
             locked: theirs.locked,
             priority: theirs.priority.unwrap_or(mine.is_some_and(|m| m.priority)),
+            budget: theirs.budget.unwrap_or(mine.map_or(0, |m| m.budget)).max(0),
             uid: theirs.uid,
         };
         let Some(mine) = mine else {

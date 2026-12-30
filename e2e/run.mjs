@@ -1,7 +1,7 @@
 /** Uses the installed app the way a person would, on notes of its own, and takes screenshots along the way. */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +17,9 @@ let data = mkdtempSync(join(tmpdir(), "notenest-"));
 /** Opened by the policy that windows.yml sets. */
 const PORT = 9333;
 const DAY = 86_400_000;
+/** Stands in for Kashy: its data, and a file where its program would be, which there is only once the test makes it. */
+const kashy = { folder: mkdtempSync(join(tmpdir(), "notenest-kashy-")) };
+kashy.exe = join(kashy.folder, "kashy.exe");
 const server = await startServer();
 const updates = await startUpdates(process.env.TEST_CERTIFICATE, process.env.NOTENEST_NEXT_SETUP);
 
@@ -42,7 +45,7 @@ async function launch(...args) {
 }
 
 const environment = () => ({
-  ...process.env, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url,
+  ...process.env, KASHY_DATA_DIR: kashy.folder, KASHY_EXE: kashy.exe, NOTENEST_TEST_SERVER: server.url, NOTENEST_TEST_UPDATES: updates.url,
   ...(data && { NOTENEST_DATA_DIR: data, WEBVIEW2_USER_DATA_FOLDER: join(data, "webview") }),
 });
 const spawnApp = (args) => spawn(exe, args, { env: environment() });
@@ -212,6 +215,136 @@ async function findInNote(page) {
   await screen.detach();
   await page.locator(".app:not(.w-sm)").waitFor();
   check("find in note fits a narrow window");
+}
+
+/** What Notenest left for Kashy, oldest first. */
+const inbox = () => {
+  const folder = join(kashy.folder, "inbox");
+  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")).sort().map((name) => JSON.parse(readFileSync(join(folder, name), "utf8"))) : [];
+};
+
+/** Kashy's database as version 0.2.0 makes it, once it has taken in the payment `hotel` and got another from a phone. */
+function seedKashy(hotel) {
+  const db = new DatabaseSync(join(kashy.folder, "kashy.db"));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE wallets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, emoji TEXT NOT NULL, currency TEXT NOT NULL, uid TEXT NOT NULL UNIQUE, changedAt INTEGER NOT NULL);
+    CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, walletId INTEGER NOT NULL REFERENCES wallets(id) ON DELETE CASCADE, type TEXT NOT NULL, amount INTEGER NOT NULL, note TEXT NOT NULL,
+      timestamp INTEGER NOT NULL, history TEXT NOT NULL DEFAULT '[]', deletedAt INTEGER, uid TEXT NOT NULL UNIQUE, changedAt INTEGER NOT NULL, noteUid TEXT NOT NULL DEFAULT '', noteTitle TEXT NOT NULL DEFAULT '');
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO wallets VALUES (1, 'Cash', '💵', 'MMK', 'default', 0), (2, 'Bank', '🏦', 'MMK', 'bank', 1), (3, 'Dollars', '💲', 'USD', 'dollars', 1);
+    PRAGMA user_version = 2;`);
+  const add = db.prepare("INSERT INTO entries (walletId, type, amount, note, timestamp, uid, changedAt, noteUid, noteTitle) VALUES (1, 'OUT', ?, ?, ?, ?, 1, ?, ?)");
+  add.run(hotel.amount, hotel.name, hotel.timestamp, hotel.uid, hotel.noteUid, hotel.noteTitle);
+  add.run(1_000_000, "Tea", hotel.timestamp + 1, "tea", hotel.noteUid, hotel.noteTitle);
+  db.close();
+}
+
+async function budget(page) {
+  const ed = page.locator(".ed");
+  const bar = page.locator(".bbar");
+  const dialog = page.locator("dialog");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const toast = (text) => page.locator(".toast", { hasText: text }).waitFor();
+  const lines = () => ed.locator(".ln").allTextContents();
+  const amount = dialog.locator(".amt");
+  await page.keyboard.press("Control+n");
+  await page.keyboard.type("Bagan trip");
+  await page.keyboard.press("Enter");
+  await button("Checklist").click();
+  await page.keyboard.type("Hotel");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Food");
+  await button("Budget").click();
+  await dialog.getByText("Track spending with Kashy").waitFor();
+  await shot(page, "get-kashy");
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  assert.deepEqual(await lines(), ["Bagan trip", "Hotel", "Food"]);
+  check("without Kashy the budget button says what it is for");
+
+  writeFileSync(kashy.exe, "");
+  await button("Budget").click();
+  await amount.waitFor();
+  await page.keyboard.type("300000");
+  assert.equal(await amount.inputValue(), "300,000");
+  await shot(page, "budget");
+  await page.keyboard.press("Enter");
+  await bar.getByText("300,000 left").waitFor();
+  assert.deepEqual(await lines(), ["Bagan trip", "Budget: 300,000", "Hotel", "Food"]);
+  assert.equal(await button("Budget").getAttribute("aria-pressed"), "true");
+  assert.equal(inbox().length, 0);
+  check("a budget writes its line under the title and shows what is left");
+
+  await button("Hotel: Add expense").click();
+  assert.equal(await dialog.getByPlaceholder("What was it for?").inputValue(), "Hotel");
+  await amount.fill("80000");
+  await shot(page, "add-expense");
+  await page.keyboard.press("Enter");
+  await toast("Saved in Kashy");
+  await bar.getByText("220,000 left").waitFor();
+  await button("Hotel: 80,000").waitFor();
+  assert.deepEqual(await ed.locator(".ln.ck.on").allTextContents(), ["Hotel"]);
+  const [hotel] = inbox();
+  assert.deepEqual([hotel.v, hotel.op, hotel.name, hotel.amount, hotel.noteTitle, hotel.walletUid], [1, "save", "Hotel", 8_000_000, "Bagan trip", "default"]);
+  check("an expense goes to Kashy's inbox, ticks its item and counts at once, though this Kashy can't start");
+
+  seedKashy(hotel);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await bar.getByText("210,000 left").waitFor();
+  await ed.getByText("Food").click();
+  await button("Add expense").click();
+  assert.equal(await dialog.getByPlaceholder("What was it for?").inputValue(), "Food");
+  await dialog.locator(".dd").click();
+  await shot(page, "wallets");
+  assert.deepEqual(await page.getByRole("menuitemradio").allTextContents(), ["Cash", "Bank"]);
+  await page.getByRole("menuitemradio", { name: "Bank" }).click();
+  await amount.fill("250,000");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await bar.getByText("40,000 over budget").waitFor();
+  assert.equal(inbox().at(-1).walletUid, "bank");
+  await shot(page, "over-budget");
+  check("payments in Kashy's database and in its inbox add up, each once");
+
+  await bar.getByText("over budget").click();
+  assert.deepEqual(await dialog.locator(".pr span").allTextContents(), ["Hotel", "Tea", "Food"]);
+  await shot(page, "payments");
+  await dialog.locator(".pr", { hasText: "Hotel" }).click();
+  await dialog.getByPlaceholder("What was it for?").fill("Inn");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await toast("Updated in Kashy");
+  await button("Inn: 80,000").waitFor();
+  assert.deepEqual(await lines(), ["Bagan trip", "Budget: 300,000", "Inn", "Food"]);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await lines(), ["Bagan trip", "Budget: 300,000", "Hotel", "Food"]);
+  await page.keyboard.press("Control+y");
+  await button("Food: 250,000").click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await toast("Moved to Recently deleted in Kashy");
+  await bar.getByText("210,000 left").waitFor();
+  assert.deepEqual(await ed.locator(".ln.ck.on").allTextContents(), ["Inn", "Food"]);
+  check("renaming a payment renames its item, and deleting one leaves the text alone");
+
+  const screen = await page.context().newCDPSession(page);
+  for (const [width, name] of [[400, "narrow"], [660, "middle"]]) {
+    await screen.send("Emulation.setDeviceMetricsOverride", { width, height: 640, deviceScaleFactor: 1, mobile: false });
+    await page.locator(width < 640 ? ".app.w-sm" : ".app.w-md").waitFor();
+    await shot(page, `budget-${name}`);
+    assert(await page.locator(".eh, .bbar, .bbar .t").evaluateAll((all) => all.every((x) => x.scrollWidth <= x.clientWidth)), `the toolbar and the bar fit a ${name} window`);
+  }
+  await screen.send("Emulation.clearDeviceMetricsOverride");
+  await screen.detach();
+  await page.locator(".app:not(.w-sm, .w-md)").waitFor();
+
+  await ed.getByText("Bagan trip").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 2");
+  await page.locator(".card", { hasText: "Weekend trip" }).click();
+  await until("the note's new name", () => inbox().at(-1).op === "title" && inbox().at(-1).noteTitle === "Bagan trip 2");
+  await page.locator(".card", { hasText: "Bagan trip" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await toast("Its 2 payments stay in Kashy.");
+  assert(inbox().filter((o) => o.op === "delete").length === 1, "deleting a note deletes nothing in Kashy");
+  check("Kashy gets the note's new name, and deleting the note leaves its payments");
 }
 
 /** The first backup with a locked note: Google's permission, the PIN, then a recovery key shown once. */
@@ -627,6 +760,8 @@ try {
   await page.getByRole("menuitemradio", { name: "English" }).click();
   await page.locator(".row", { hasText: "All Notes" }).click();
   check("theme and language");
+
+  await budget(page);
 
   await card("Shopping").click();
   await ed.getByText("Eggs").click();

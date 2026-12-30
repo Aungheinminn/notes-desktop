@@ -5,7 +5,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{security, Notes};
 
-fn with<T>(notes: &Notes, f: impl FnOnce(&mut Store) -> StoreResult<T>) -> Result<T, String> {
+pub fn with<T>(notes: &Notes, f: impl FnOnce(&mut Store) -> StoreResult<T>) -> Result<T, String> {
     let mut store = notes.0.lock().map_err(|e| e.to_string())?;
     f(store.as_mut().map_err(|e| e.clone())?).map_err(|e| e.to_string())
 }
@@ -43,6 +43,11 @@ pub fn set_pinned(notes: State<'_, Notes>, id: i64, pinned: bool) -> Result<(), 
 #[tauri::command(async)]
 pub fn set_priority(notes: State<'_, Notes>, id: i64, priority: bool) -> Result<(), String> {
     with(&notes, |s| s.set_priority(id, priority))
+}
+
+#[tauri::command(async)]
+pub fn set_budget(notes: State<'_, Notes>, id: i64, budget: i64) -> Result<(), String> {
+    with(&notes, |s| s.set_budget(id, budget))
 }
 
 #[tauri::command(async)]

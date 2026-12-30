@@ -33,7 +33,7 @@ describe("links", () => {
 const DAY = 86_400_000;
 const now = new Date(2026, 11, 27, 12).getTime();
 const note = (id: number, daysBack: number, rest: Partial<Note> = {}): Note => ({
-  id, folderId: 1, body: `Note ${id}`, doc: null, createdAt: now - daysBack * DAY, updatedAt: now - daysBack * DAY, pinned: false, deletedAt: null, color: 0, priority: false, locked: false, labels: [], ...rest,
+  id, folderId: 1, body: `Note ${id}`, doc: null, createdAt: now - daysBack * DAY, updatedAt: now - daysBack * DAY, pinned: false, deletedAt: null, color: 0, priority: false, budget: 0, locked: false, labels: [], ...rest,
 });
 
 describe("lists", () => {

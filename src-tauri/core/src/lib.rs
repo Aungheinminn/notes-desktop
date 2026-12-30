@@ -4,6 +4,7 @@
 mod account;
 mod backup;
 mod drive;
+mod kashy;
 mod merge;
 mod mirror;
 mod recovery;
@@ -17,6 +18,7 @@ pub use account::{
     SyncAccess, SyncOutcome, SyncRequestResult,
 };
 pub use drive::{adopt, auto_backup, back_up, back_up_locked, create_recovery_key, reset_key, restore, AutoResult, Drive, DriveOutcome, DriveStatus, LockedChanges, NewKey};
+pub use kashy::{program_in, Kashy, NewPayment, Payment, Spending, Wallet};
 pub use merge::{RestoreMode, RestoreSummary};
 pub use store::{Error, Folder, Label, NewNote, Note, Result, Snapshot, Store};
 pub use sync::{Db, SyncError, SyncInfo};
