@@ -3,16 +3,20 @@ import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
+import { useOverlay } from "./overlay";
+import { askUpdate } from "./Update";
 
 const appWindow = getCurrentWindow();
 
 export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
+  const update = useStore((s) => s.update);
+  const pin = useOverlay((o) => o.pin);
   useEffect(() => {
-    const update = () => void appWindow.isMaximized().then(setMaximized);
-    update();
-    addEventListener("resize", update);
-    return () => removeEventListener("resize", update);
+    const onResize = () => void appWindow.isMaximized().then(setMaximized);
+    onResize();
+    addEventListener("resize", onResize);
+    return () => removeEventListener("resize", onResize);
   }, []);
 
   return (
@@ -30,6 +34,8 @@ export function TitleBar() {
       </svg>
       <span data-tauri-drag-region>Notenest</span>
       <span className="drag" data-tauri-drag-region />
+      {/* Only in narrow windows, where the sidebar and its own row are hidden. */}
+      {update && !pin && <button className="upd" type="button" onClick={() => askUpdate(update)}>{t("update_to", update)}</button>}
       <button className="cb" type="button" tabIndex={-1} aria-label={t("minimize")} onClick={() => void appWindow.minimize()}><svg viewBox="0 0 10 10" stroke="currentColor"><path d="M0 5h10" /></svg></button>
       <button className="cb" type="button" tabIndex={-1} aria-label={t(maximized ? "restore_window" : "maximize")} onClick={() => void appWindow.toggleMaximize()}>
         <svg viewBox="0 0 10 10" fill="none" stroke="currentColor">

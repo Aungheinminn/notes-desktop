@@ -214,7 +214,8 @@ export async function start() {
     else if (!get().session) await openFirst();
     void onOpened();
     scheduleAutoBackup();
-    checkForUpdateOnOpen();
+    // A moment later, so starting the app stays quick.
+    setTimeout(checkForUpdateQuietly, 5_000);
   } catch (e) {
     set({ error: String(e) });
     return;
@@ -449,6 +450,7 @@ const FOCUS_SYNC_MS = 60_000;
 
 /** Coming back to the window counts as opening the app, unless it was only a moment. */
 export function onFocus() {
+  checkForUpdateQuietly();
   const last = get().account.sync.lastSyncAt ?? 0;
   if (Date.now() - last > FOCUS_SYNC_MS) void onOpened();
 }
@@ -500,16 +502,23 @@ export async function setSyncOn(on: boolean) {
 
 /* ---------- updates ---------- */
 
+const UPDATE_CHECK_MS = 60 * 60_000;
+let updateCheckedAt = 0;
+
 /** Throws when it couldn't find out. */
 export async function checkForUpdate(): Promise<boolean> {
   const found = await api.checkUpdate();
+  updateCheckedAt = Date.now();
   set({ update: found?.version ?? null });
   return found !== null;
 }
 
-/** Once, a moment after the app opens. Being offline is nothing to tell anyone about. */
-function checkForUpdateOnOpen() {
-  setTimeout(() => void checkForUpdate().catch(() => {}), 5_000);
+/**
+ * On opening and on coming back, since the window can stay open for days. Being offline is nothing to tell anyone
+ * about; the next time tries again.
+ */
+function checkForUpdateQuietly() {
+  if (Date.now() - updateCheckedAt > UPDATE_CHECK_MS) void checkForUpdate().catch(() => {});
 }
 
 /* ---------- automatic backup ---------- */
