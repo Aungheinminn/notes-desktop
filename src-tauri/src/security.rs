@@ -13,7 +13,7 @@ impl Protect for WindowsAccount {
 }
 
 #[cfg(windows)]
-pub use notenest_winsec::{clear_clipboard, copy_secret, good_time_for_backup, hello_secret, set_app_id};
+pub use notenest_winsec::{clear_clipboard, copy_secret, good_time_for_backup, hello_secret, installed_app, set_app_id, start_unseen};
 
 #[cfg(windows)]
 pub fn set_task(app_id: &str, title: &str, argument: &str) -> Result<(), String> {
@@ -48,6 +48,16 @@ pub fn copy_secret(_: &str) -> Option<u32> {
 
 #[cfg(not(windows))]
 pub fn clear_clipboard(_: u32) {}
+
+#[cfg(not(windows))]
+pub fn installed_app(_: &str) -> Option<(String, String)> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn start_unseen(exe: &std::path::Path, argument: &str) -> std::io::Result<()> {
+    std::process::Command::new(exe).arg(argument).spawn().map(drop)
+}
 
 #[cfg(not(windows))]
 pub fn set_app_id(_: &str) {}

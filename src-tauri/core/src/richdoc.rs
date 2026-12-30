@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 
-const UNCHECKED: &str = "☐ ";
-const CHECKED: &str = "☑ ";
+pub(crate) const UNCHECKED: &str = "☐ ";
+pub(crate) const CHECKED: &str = "☑ ";
 /// Android's stand-in for a table or drawing in the plain text.
 const EMBED_CHAR: char = '\u{FFFC}';
 const MAX_INDENT: i64 = 4;

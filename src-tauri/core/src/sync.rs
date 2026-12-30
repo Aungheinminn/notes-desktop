@@ -71,6 +71,9 @@ pub(crate) struct SyncNote {
     /// None only when the server doesn't know it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<bool>,
+    /// None only when the server doesn't know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<i64>,
 }
 
 /// Something deleted for good.
@@ -364,6 +367,7 @@ impl Store {
                     deleted_at: n.deleted_at,
                     label_uids: label_list,
                     priority: Some(n.priority),
+                    budget: Some(n.budget),
                 }
             })
             .collect();
@@ -443,6 +447,7 @@ impl Store {
                 deleted_at: n.deleted_at,
                 labels: n.label_uids.clone(),
                 priority: n.priority,
+                budget: n.budget,
             })
             .collect();
         let used_folders: HashSet<&str> = incoming.iter().map(|n| n.folder.as_str()).chain([DEFAULT_FOLDER_UID]).collect();
@@ -465,12 +470,18 @@ impl Store {
         let one_sided: HashSet<String> = notes.iter().filter(is_one_sided).map(|n| n.uid.clone()).collect();
         restore(&tx, RestoreMode::Merge, &merge_folders, &merge_labels, incoming, last_sync_at, &keep, &one_sided)?;
 
-        // An app version from before priority notes stores a note without its mark, which the server still has. The
-        // merge skips the note, since nothing else about it differs.
+        // An app version from before priority notes or budgets stores a note without them, which the server still has.
+        // The merge skips the note, since nothing else about it differs. A budget is never taken away here: a server
+        // that lost it, from before it knew budgets, looks the same as one that never had it.
         for n in &notes {
             if let (Some(mine), Some(priority)) = (local_notes.get(&n.uid), n.priority) {
                 if priority != mine.priority && n.changed_at == mine.changed_at {
                     tx.execute("UPDATE notes SET priority = ?2 WHERE id = ?1", params![mine.id, priority])?;
+                }
+            }
+            if let (Some(mine), Some(budget)) = (local_notes.get(&n.uid), n.budget) {
+                if budget > 0 && budget != mine.budget && n.changed_at == mine.changed_at {
+                    tx.execute("UPDATE notes SET budget = ?2 WHERE id = ?1", params![mine.id, budget])?;
                 }
             }
         }
@@ -1191,7 +1202,7 @@ pub(crate) mod tests {
     fn sync_note(uid: &str, body: String) -> SyncNote {
         SyncNote {
             uid: uid.into(), folder_uid: "default".into(), body, doc: None, pinned: false, color: 0, created_at: 1, updated_at: 1, changed_at: 1, deleted_at: None, label_uids: vec![],
-            priority: None,
+            priority: None, budget: None,
         }
     }
 
@@ -1371,6 +1382,67 @@ pub(crate) mod tests {
         b.sync();
         a.at(4_000).sync();
         assert!(!a.with(|s| s.note(id)).unwrap().priority);
+    }
+
+    #[test]
+    fn a_budget_is_the_same_everywhere_and_can_be_removed() {
+        let (server, a, b) = pair();
+        let id = a.add("Trip");
+        a.with(|s| s.set_budget(id, 30_000_000));
+        a.sync();
+        assert!(server.bodies.borrow().iter().any(|body| body.contains(r#""budget":30000000"#)));
+        b.sync();
+        assert_eq!(b.with(|s| s.note(b_only(s))).unwrap().budget, 30_000_000);
+        b.at(3_000).with(|s| s.set_budget(b_only(s), 0));
+        b.sync();
+        a.at(4_000).sync();
+        assert_eq!(a.with(|s| s.note(id)).unwrap().budget, 0);
+    }
+
+    #[test]
+    fn a_server_that_does_not_know_budgets_never_takes_one_away() {
+        let (server, a, _) = pair();
+        let id = a.add("Trip");
+        a.with(|s| s.set_budget(id, 500));
+        a.sync();
+        let forget = |body: &str, at: i64| {
+            let seq = server.next();
+            for (had, note) in server.notes.borrow_mut().values_mut() {
+                *had = seq;
+                *note = SyncNote { body: body.into(), budget: None, changed_at: at, updated_at: at, ..note.clone() };
+            }
+        };
+        forget("Trip to Bagan", 5_000);
+        a.at(6_000).sync();
+        let note = a.with(|s| s.note(id)).unwrap();
+        assert_eq!((note.body.as_str(), note.budget), ("Trip to Bagan", 500));
+    }
+
+    #[test]
+    fn a_budget_the_version_before_left_out_is_picked_up() {
+        let (_, a, b) = pair();
+        let id = a.add("Trip");
+        a.with(|s| s.set_budget(id, 500));
+        a.sync();
+        b.sync();
+        let forget = |s: &mut Store| {
+            s.db.execute_batch("UPDATE notes SET budget = 0; UPDATE sync_meta SET cursor = 0;")?;
+            Ok(())
+        };
+        b.with(forget);
+        b.at(3_000).sync();
+        assert_eq!(b.with(|s| s.note(b_only(s))).unwrap().budget, 500);
+        assert!(!b.has_changes());
+    }
+
+    #[test]
+    fn a_locked_note_never_sends_its_budget() {
+        let (server, a, _) = pair();
+        let id = a.add("Secret");
+        a.with(|s| s.set_budget(id, 777));
+        a.with(|s| s.lock_note(id));
+        a.sync();
+        assert!(server.bodies.borrow().iter().all(|body| !body.contains("777")));
     }
 
     #[test]

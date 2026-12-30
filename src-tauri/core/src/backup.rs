@@ -97,6 +97,7 @@ impl Backup {
         for n in &mut b.notes {
             n.labels.sort();
             n.priority = n.priority.filter(|p| *p);
+            n.budget = n.budget.filter(|b| *b > 0);
         }
         b
     }
@@ -160,6 +161,7 @@ impl Store {
                 locked: n.locked,
                 deleted_at: n.deleted_at,
                 priority: Some(n.priority),
+                budget: Some(n.budget),
             })
             .collect();
         let names = |rows: Vec<crate::merge::NamedRow>| rows.into_iter().map(|r| BackupName { uid: r.uid, name: r.name }).collect();
@@ -192,7 +194,7 @@ mod tests {
     fn sample() -> Backup {
         let json = r#"{"format":2,"exportedAt":5000,"vaultKeyId":"abc","folders":[{"uid":"default","name":"Notes"},{"uid":"f1","name":"Work"}],"labels":[{"uid":"l1","name":"Home"}],
             "notes":[{"uid":"n1","folder":"f1","body":"Plan\nmore","doc":"{\"blocks\":[]}","createdAt":1,"updatedAt":2,"changedAt":3,"pinned":true,"color":4,"locked":false,"deletedAt":null,"labels":["l1"]},
-            {"uid":"n2","folder":"default","body":"sealed1:x.y","doc":null,"createdAt":1,"updatedAt":2,"changedAt":9,"pinned":false,"color":0,"locked":true,"deletedAt":8,"labels":[],"priority":true}]}"#;
+            {"uid":"n2","folder":"default","body":"sealed1:x.y","doc":null,"createdAt":1,"updatedAt":2,"changedAt":9,"pinned":false,"color":0,"locked":true,"deletedAt":8,"labels":[],"priority":true,"budget":30000000}]}"#;
         Backup::parse(json.as_bytes()).unwrap()
     }
 
@@ -201,6 +203,7 @@ mod tests {
         let b = sample();
         assert_eq!(Backup::decode(&b.encode().unwrap()).unwrap(), b);
         assert_eq!((b.notes[0].priority, b.notes[1].priority), (None, Some(true)));
+        assert_eq!((b.notes[0].budget, b.notes[1].budget), (None, Some(30_000_000)));
         let json = serde_json::to_string(&b).unwrap();
         assert!(json.contains(r#""doc":null"#) && json.contains(r#""exportedAt":5000"#) && json.contains(r#""vaultKeyId":"abc""#));
         assert_eq!(Backup::parse(json.replace("\"format\":2", "\"format\":1").as_bytes()).unwrap(), b);
@@ -275,6 +278,28 @@ mod tests {
         assert_eq!((note.body.as_str(), note.priority), ("Edited", true));
     }
 
+    #[test]
+    fn a_budget_goes_with_a_backup_and_survives_one_that_does_not_know_it() {
+        let (a, b) = devices();
+        let id = a.add("Trip");
+        let fresh = a.with(|s| s.backup());
+        let mut older = fresh.clone();
+        older.notes[0].budget = None;
+        assert!(fresh.has_same_content(&older) && !serde_json::to_string(&older).unwrap().contains("budget"));
+        assert_eq!(fresh.fingerprint().unwrap(), older.fingerprint().unwrap());
+
+        a.with(|s| s.set_budget(id, 500));
+        let backup = a.with(|s| s.backup());
+        assert!(!backup.has_same_content(&fresh));
+        b.with(|s| s.restore_backup(backup.clone(), RestoreMode::Replace, 0, &HashSet::new()));
+        assert_eq!(b.with(|s| s.snapshot()).notes[0].budget, 500);
+
+        older.notes[0] = IncomingNote { body: "Edited".into(), changed_at: 9_000, budget: None, ..backup.notes[0].clone() };
+        a.with(|s| s.restore_backup(older, RestoreMode::Merge, 5_000, &HashSet::new()));
+        let note = a.with(|s| s.note(id)).unwrap();
+        assert_eq!((note.body.as_str(), note.budget), ("Edited", 500));
+    }
+
     fn merge(d: &Device, backup: Backup, last_sync_at: i64) -> RestoreSummary {
         d.with(|s| s.restore_backup(backup, RestoreMode::Merge, last_sync_at, &HashSet::new()))
     }
@@ -288,6 +313,7 @@ mod tests {
         b.at(2_000).with(|s| s.save_note(there, "Plan from B", None, None));
         a.at(3_000).with(|s| s.set_pinned(id, true));
         a.with(|s| s.set_priority(id, true));
+        a.with(|s| s.set_budget(id, 500));
         let label = a.with(|s| s.create_label("Home")).unwrap();
         a.with(|s| s.set_label(id, label, true));
         let (from_a, from_b) = (a.with(|s| s.backup()), b.with(|s| s.backup()));
@@ -296,7 +322,7 @@ mod tests {
             assert_eq!(merge(d, theirs, 1_000), RestoreSummary { added: 0, updated: 1, conflicts: 0 });
             let notes = d.with(|s| s.backup()).notes;
             assert_eq!((notes.len(), notes[0].body.as_str(), notes[0].updated_at, notes[0].changed_at), (1, "Plan from B", 2_000, 3_001));
-            assert_eq!((notes[0].pinned, notes[0].priority, notes[0].labels.len()), (true, Some(true), 1));
+            assert_eq!((notes[0].pinned, notes[0].priority, notes[0].budget, notes[0].labels.len()), (true, Some(true), Some(500), 1));
         }
     }
 

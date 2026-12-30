@@ -8,7 +8,7 @@ Tauri 2, React and TypeScript for the screens, Tiptap for the note editor, and R
 
 - `src-tauri/core`: the notes database, with the same tables and rules as the Android app. No Tauri in it, so its tests run anywhere.
 - `src-tauri/net`: Google sign-in through the browser, and the calls to the [backend](https://github.com/Aungheinminn/notes-backend).
-- `src-tauri/winsec`: what only Windows can do: encryption tied to the account, Windows Hello, and the taskbar's tasks.
+- `src-tauri/winsec`: what only Windows can do: encryption tied to the account, Windows Hello, the taskbar's tasks, and finding and starting Kashy.
 - `src-tauri/src`: the window and the commands the screens call.
 - `src/lib/richdoc.ts`: the note format shared with Android. A change here has to be made in both apps.
 - `src/editor`: the editor. Each paragraph is one `line` node, matching a line of the Android format.
@@ -37,6 +37,17 @@ The Windows build reads the repository variables `NOTES_API_BASE_URL` and `NOTES
 Works only while signed in. The first backup asks for Google's permission in the browser. The files, the recovery key and the readable copy in My Drive are the Android app's own (`backup.rs`, `recovery.rs`, `mirror.rs` and `drive.rs` in `src-tauri/core/src`), so either app restores the other's backups. A change to any of them has to be made in both.
 
 Signing out forgets the permission on this PC but doesn't revoke it with Google, which would take it from the person's phones too. Automatic Drive backup runs while the app is open, on an unmetered connection and with the battery not low.
+
+## Budgets with Kashy
+
+A note can have a budget in kyat. What is spent from it lives in [Kashy](https://github.com/Aungheinminn/kashy-desktop) 0.2.0 or newer, which has to be installed; its entries carry the note's `uid` and title. The rules are in `src-tauri/core/src/kashy.rs`, and Kashy's side of them in its `inbox.rs`, so a change has to be made in both.
+
+- The budget is a field of the note and syncs and backs up like its color. The line `Budget: 300,000` in the text is only written, never read. What budgets and expenses do to the text is in `src/editor/budget.ts`, the same as `Budget.kt` on Android.
+- Notenest reads Kashy's `kashy.db` and never writes to it. A change is a small file in the `inbox` folder next to it, and Notenest starts Kashy with `--inbox` to take it in without a window. Files still waiting are counted too, so totals are right at once.
+- Payments are read when a note opens, when the window comes to the front, and after a change here.
+- Locking a note takes its title off its payments in Kashy.
+
+Tests can use `KASHY_DATA_DIR` for Kashy's data folder and `KASHY_EXE` for its program.
 
 ## Building
 

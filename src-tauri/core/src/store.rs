@@ -82,8 +82,14 @@ CREATE TABLE account (id INTEGER PRIMARY KEY CHECK (id = 0), sealed TEXT NOT NUL
 /// What Google Drive had last, for this account; see `drive.rs`.
 const SCHEMA_4: &str = "CREATE TABLE drive (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
+/// Budgets. A version from before them took notes without theirs, so everything is asked for once more.
+const SCHEMA_5: &str = "
+ALTER TABLE notes ADD COLUMN budget INTEGER NOT NULL DEFAULT 0;
+UPDATE sync_meta SET cursor = 0;
+";
+
 /// Each brings the database one version on. Only ever add to the end.
-const MIGRATIONS: [&str; 4] = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4];
+const MIGRATIONS: [&str; 5] = [SCHEMA_1, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -103,6 +109,8 @@ pub enum Error {
     /// The key file in Google Drive was changed or damaged.
     #[error("key file: {0}")]
     KeyFile(&'static str),
+    #[error("file: {0}")]
+    File(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -133,6 +141,8 @@ pub struct Note {
     pub deleted_at: Option<i64>,
     pub color: i64,
     pub priority: bool,
+    /// In hundredths of a kyat; 0 is no budget.
+    pub budget: i64,
     /// Hidden from every list, count and search; only the Locked notes list shows it.
     pub locked: bool,
     pub labels: Vec<i64>,
@@ -147,6 +157,7 @@ pub struct NewNote {
     pub pinned: bool,
     pub color: i64,
     pub priority: bool,
+    pub budget: i64,
     pub locked: bool,
     pub labels: Vec<i64>,
 }
@@ -171,7 +182,7 @@ pub(crate) fn new_uid() -> String {
     Uuid::new_v4().simple().to_string()
 }
 
-fn system_clock() -> i64 {
+pub(crate) fn system_clock() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -188,12 +199,13 @@ fn note_from(row: &Row) -> rusqlite::Result<Note> {
         deleted_at: row.get("deletedAt")?,
         color: row.get("color")?,
         priority: row.get("priority")?,
+        budget: row.get("budget")?,
         locked: row.get("locked")?,
         labels: labels.map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect()).unwrap_or_default(),
     })
 }
 
-const NOTE_COLUMNS: &str = "n.id, n.folderId, n.body, n.createdAt, n.updatedAt, n.pinned, n.deletedAt, n.color, n.priority, n.locked,
+const NOTE_COLUMNS: &str = "n.id, n.folderId, n.body, n.createdAt, n.updatedAt, n.pinned, n.deletedAt, n.color, n.priority, n.budget, n.locked,
     (SELECT group_concat(labelId) FROM note_labels WHERE noteId = n.id) AS labelIds";
 const LIST_DOC: &str = "CASE WHEN instr(n.doc, '\"colors\"') > 0 THEN n.doc END AS doc";
 
@@ -323,9 +335,9 @@ impl Store {
         let tx = self.db.transaction()?;
         // The folder may have been deleted while the note was still an unsaved draft.
         tx.execute(
-            "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, color, priority, locked, uid)
-             VALUES (coalesce((SELECT id FROM folders WHERE id = ?1), ?2), ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![new.folder_id, DEFAULT_FOLDER_ID, body, doc, now, new.pinned, new.color, new.priority, new.locked, new_uid()],
+            "INSERT INTO notes (folderId, body, doc, createdAt, updatedAt, changedAt, pinned, color, priority, budget, locked, uid)
+             VALUES (coalesce((SELECT id FROM folders WHERE id = ?1), ?2), ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![new.folder_id, DEFAULT_FOLDER_ID, body, doc, now, new.pinned, new.color, new.priority, new.budget.max(0), new.locked, new_uid()],
         )?;
         let id = tx.last_insert_rowid();
         for label in &new.labels {
@@ -399,6 +411,23 @@ impl Store {
     pub fn set_priority(&mut self, id: i64, priority: bool) -> Result<()> {
         self.db.execute("UPDATE notes SET priority = ?2, changedAt = ?3 WHERE id = ?1", params![id, priority, self.now()])?;
         Ok(())
+    }
+
+    pub fn set_budget(&mut self, id: i64, budget: i64) -> Result<()> {
+        self.db.execute("UPDATE notes SET budget = ?2, changedAt = ?3 WHERE id = ?1", params![id, budget.max(0), self.now()])?;
+        Ok(())
+    }
+
+    /// The note's uid, and the name its payments show in Kashy: none while it is locked.
+    pub fn kashy_name(&self, id: i64) -> Result<Option<(String, String)>> {
+        let read = |r: &Row| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?));
+        let found = self.db.query_row("SELECT uid, body, locked FROM notes WHERE id = ?1", [id], read).optional()?;
+        Ok(found.map(|(uid, body, locked)| (uid, if locked { String::new() } else { crate::kashy::title_of(&body) })))
+    }
+
+    /// The locked notes, which must have no name in Kashy.
+    pub fn locked_uids(&self) -> Result<Vec<String>> {
+        Ok(self.db.prepare("SELECT uid FROM notes WHERE locked = 1")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn set_color(&mut self, id: i64, color: i64) -> Result<()> {
@@ -507,6 +536,7 @@ impl Store {
 fn conceal(note: &mut Note) {
     note.body.clear();
     note.doc = None;
+    note.budget = 0;
 }
 
 /// Does nothing if the label was deleted meanwhile, such as one picked for a note that wasn't saved yet.
@@ -584,6 +614,54 @@ mod tests {
         assert!(note.pinned);
         assert_eq!(note.updated_at, 100 * DAY);
         assert_eq!(changed_at(&s, id), 101 * DAY);
+    }
+
+    #[test]
+    fn a_budget_changes_changed_at_but_not_updated_at() {
+        let (mut s, now) = store();
+        let id = add(&mut s, "Trip", 1);
+        now.fetch_add(DAY, Ordering::SeqCst);
+        s.set_budget(id, 30_000_000).unwrap();
+        let note = s.note(id).unwrap().unwrap();
+        assert_eq!((note.budget, note.updated_at, changed_at(&s, id)), (30_000_000, 100 * DAY, 101 * DAY));
+        assert_eq!(s.snapshot().unwrap().notes[0].budget, 30_000_000);
+        s.set_budget(id, 0).unwrap();
+        assert_eq!(s.note(id).unwrap().unwrap().budget, 0);
+        let new = NewNote { folder_id: 1, body: "Bagan".into(), budget: 500, ..Default::default() };
+        assert_eq!(s.create_note(&new).unwrap().unwrap().budget, 500);
+    }
+
+    #[test]
+    fn a_locked_note_keeps_its_budget_but_gives_kashy_no_name() {
+        let (mut s, _) = with_pin();
+        let id = add(&mut s, "\n☐ Bagan trip \nHotel", 1);
+        s.set_budget(id, 500).unwrap();
+        let (uid, name) = s.kashy_name(id).unwrap().unwrap();
+        assert_eq!(name, "Bagan trip");
+        s.lock_note(id).unwrap();
+        assert_eq!(s.kashy_name(id).unwrap(), Some((uid.clone(), String::new())));
+        assert_eq!(s.locked_uids().unwrap(), [uid]);
+        s.unlock_note(id).unwrap();
+        assert_eq!(s.note(id).unwrap().unwrap().budget, 500);
+        assert_eq!(s.kashy_name(99).unwrap(), None);
+    }
+
+    #[test]
+    fn a_database_from_before_budgets_keeps_its_notes_and_asks_for_everything_again() {
+        let db = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..4] {
+            db.execute_batch(sql).unwrap();
+        }
+        db.pragma_update(None, "user_version", 4).unwrap();
+        db.execute_batch(
+            "INSERT INTO notes (folderId, body, createdAt, updatedAt, changedAt, uid) VALUES (1, 'Trip', 1, 2, 3, 'n1');
+             INSERT INTO sync_meta VALUES (0, 42, 7, 5, 'u1');",
+        ).unwrap();
+        let s = Store::with(db, Box::new(FakeProtect), Box::new(system_clock)).unwrap();
+        let note = s.snapshot().unwrap().notes.remove(0);
+        assert_eq!((note.body.as_str(), note.budget, changed_at(&s, note.id)), ("Trip", 0, 3));
+        let meta = s.db.query_row("SELECT cursor, lastSyncAt, userId FROM sync_meta", [], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))).unwrap();
+        assert_eq!(meta, (0, 7, "u1".to_owned()));
     }
 
     #[test]

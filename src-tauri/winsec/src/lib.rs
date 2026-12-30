@@ -1,5 +1,5 @@
-//! What only Windows can do: encryption tied to the account, Windows Hello, and the taskbar's tasks. Kept apart from the app so
-//! it can be type-checked for Windows on any machine.
+//! What only Windows can do: encryption tied to the account, Windows Hello, the taskbar's tasks, and finding and starting
+//! another app. Kept apart from the app so it can be type-checked for Windows on any machine.
 
 use std::fmt;
 
@@ -26,6 +26,10 @@ pub use imp::*;
 
 #[cfg(windows)]
 mod imp {
+    use std::ffi::c_void;
+    use std::os::windows::process::CommandExt;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::Duration;
@@ -43,6 +47,8 @@ mod imp {
     use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
     use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{
@@ -172,6 +178,34 @@ mod imp {
         let _removed: IObjectArray = list.BeginList(&mut slots)?;
         list.AddUserTasks(&tasks)?;
         list.CommitList()
+    }
+
+    fn registry_text(key: &HSTRING, value: PCWSTR) -> Option<String> {
+        let mut size = 0u32;
+        let sized = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_SZ, None, None, Some(&mut size)) };
+        sized.ok().ok()?;
+        let mut text = vec![0u16; (size as usize).div_ceil(2)];
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast::<c_void>()), Some(&mut size)) };
+        read.ok().ok()?;
+        let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+        Some(String::from_utf16_lossy(&text[..end]))
+    }
+
+    /// Where an app installed for this person is, and its version, as its installer wrote them.
+    pub fn installed_app(name: &str) -> Option<(String, String)> {
+        let key = HSTRING::from(format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{name}"));
+        Some((registry_text(&key, w!("InstallLocation"))?, registry_text(&key, w!("DisplayVersion"))?))
+    }
+
+    /// Starts a program that goes on without this one, and without a console. It runs from its own folder, so that
+    /// this app's can still be replaced.
+    pub fn start_unseen(exe: &Path, argument: &str) -> std::io::Result<()> {
+        let mut command = Command::new(exe);
+        command.arg(argument).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        if let Some(folder) = exe.parent() {
+            command.current_dir(folder);
+        }
+        command.creation_flags(DETACHED_PROCESS.0 | CREATE_NEW_PROCESS_GROUP.0).spawn().map(drop)
     }
 
     pub fn hello_available() -> bool {

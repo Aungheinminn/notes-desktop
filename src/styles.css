@@ -172,6 +172,7 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; }
 .eh.tint .pl { background: var(--pill); box-shadow: none; }
 .eh.tint .pl .ib[aria-pressed="true"], .eh.tint .pl .ib[aria-expanded="true"] { background: var(--on); color: var(--on-fg); }
 @container (max-width: 470px) { .pl .ib { width: 34px; } }
+@container (max-width: 400px) { .pl .ib { width: 29px; } }
 .fb { flex: none; padding: 8px 14px; border-bottom: 1px solid var(--div); }
 .fb .find { max-width: 740px; margin: 0 auto; padding: 0 4px 0 12px; }
 .fb .fc { flex: none; font-size: 12px; color: var(--sec); font-variant-numeric: tabular-nums; }
@@ -347,6 +348,33 @@ dialog::backdrop { background: none; }
 .av { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 17px; font-weight: 600; flex: none; }
 .gm { width: 28px; height: 28px; border-radius: 50%; background: #FFFFFF; color: #4285F4; font-weight: 700; display: grid; place-items: center; box-shadow: inset 0 0 0 1px #DADCE0; flex: none; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+
+.edw { position: relative; }
+.has-pay .ed .ln.ck { padding-right: var(--pay); }
+.ip { position: absolute; right: 0; height: 26px; padding: 0 11px; border-radius: 13px; background: var(--sel); color: var(--accent); font: 600 12px/26px var(--f-app); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ip.paid { background: none; color: var(--sec); font-size: 13px; } .ip:hover { background: var(--press); }
+.bbar { flex: none; width: calc(100% - 48px); max-width: 764px; margin: 0 auto 16px; padding: 12px 16px 14px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--div), 0 4px 14px rgba(0, 0, 0, .08); }
+.bbar .t { display: flex; align-items: center; gap: 12px; }
+.bbar .m { flex: 1; min-width: 0; border-radius: 6px; }
+.bbar .m b, .bbar .m small { display: block; font-variant-numeric: tabular-nums; }
+.bbar .m b { font: 700 18px/24px var(--f-app); } .bbar .m small { font-size: 12px; line-height: 18px; color: var(--sec); }
+.app[lang="my"] .bbar .m b, .app[lang="my"] .bbar .m small { line-height: 1.7; }
+.bbar .btn { flex: none; min-height: 34px; height: auto; }
+.bbar .pg { height: 6px; margin-top: 12px; border-radius: 3px; background: var(--press); overflow: hidden; }
+.bbar .pg i { display: block; height: 100%; border-radius: 3px; background: var(--accent); } .bbar .pg i.over { background: var(--red); }
+.app:has(.note > .bbar):not(.w-sm:not(.p-note)) .toast { bottom: 116px; }
+.app.w-sm .bbar { width: calc(100% - 24px); margin-bottom: 12px; }
+.fl { display: grid; gap: 6px; font-size: 13px; color: var(--sec); }
+.dc .fl input { color: var(--fg); font-size: 14px; } .dc .fl input.amt { height: 44px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fl.w { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .fl.w .dd { color: var(--fg); font-size: 14px; } .fl.w .dd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fl.w .err { margin-top: 0; }
+.pays { display: grid; font-variant-numeric: tabular-nums; }
+.pays .pr { display: flex; align-items: center; gap: 8px; min-height: 42px; width: 100%; border-bottom: 1px solid var(--div); }
+.pays .pr:hover { background: var(--hover); } .pays .pr span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pays .pr svg { color: var(--sec); }
+.pays .tot { display: flex; justify-content: space-between; gap: 12px; padding-top: 12px; color: var(--sec); }
+.pays .lft { padding-top: 4px; font-weight: 700; } .pays .lft.red { color: var(--red); }
+.dc .ac .btn.dan:first-child:not(:last-child) { margin-right: auto; }
+@media (max-width: 440px) { .app.w-sm .eh[role] { grid-template-columns: repeat(3, auto); justify-content: space-between; } .app.w-sm .eh[role] > .pl { gap: 0; } .app.w-sm .eh[role] .ib { width: 26px; } }
+@media (max-width: 370px) { .app.w-sm .eh[role] .ib { width: 24px; } }
 
 /* Always dark, whatever the theme, as on the phone. */
 .pin { position: absolute; inset: 38px 0 0; z-index: 35; background: #000000; color: #F2F2F7; display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 8px 20px 32px; --pa: #8FC0E4; color-scheme: dark; }

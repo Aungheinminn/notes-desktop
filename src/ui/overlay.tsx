@@ -12,6 +12,8 @@ interface MenuSpec {
   above?: number;
   width?: number;
   className?: string;
+  /** Opened from a dialog, which draws it with `DialogMenu`: nothing outside a modal dialog shows above it. */
+  inDialog?: boolean;
   content: ReactNode;
 }
 /** What the PIN screen is asked to do; `Pin.tsx` draws it. */
@@ -42,7 +44,7 @@ export const openDialog = (dialog: ReactNode, secret = false) => set({ dialog, s
 /** The message goes too: its Undo could put back a locked note's text from before it was edited. */
 export const askPin = (pin: PinSpec) => set({ pin, menu: null, dialog: null, toast: null });
 export const closePin = () => set({ pin: null });
-export const closeDialog = () => set({ dialog: null, secret: false });
+export const closeDialog = () => set({ dialog: null, secret: false, menu: null });
 
 let toastId = 0;
 export const toast = (message: string, action?: string, run?: () => void) => set({ toast: { id: ++toastId, message, action, run } });
@@ -106,6 +108,11 @@ export function MenuItem({ icon, label, onClick, red, checked, disabled, childre
   );
 }
 
+export function DialogMenu() {
+  const menu = useOverlay((o) => o.menu);
+  return menu?.inDialog ? <MenuHost key={menu.from} menu={menu} /> : null;
+}
+
 const TOAST_MS = 6000;
 
 function ToastHost({ spec }: { spec: Toast }) {
@@ -125,7 +132,7 @@ export function Overlay() {
   const { menu, dialog, toast: message } = useOverlay();
   return (
     <>
-      {menu && <MenuHost key={menu.from} menu={menu} />}
+      {menu && !menu.inDialog && <MenuHost key={menu.from} menu={menu} />}
       {dialog}
       {message && <ToastHost key={message.id} spec={message} />}
     </>
